@@ -43,7 +43,9 @@ _PERMANENT = (
 
 _QUOTA = (
     re.compile(r"rate[ _-]?limit", re.IGNORECASE),
-    re.compile(r"usage limit", re.IGNORECASE),
+    # Claude subscription limits: "Claude AI usage limit reached",
+    # "You've hit your session limit · resets 1am", weekly limits.
+    re.compile(r"\b(?:usage|session|weekly) limit|\bhit your [a-z ]{0,20}limit", re.IGNORECASE),
     re.compile(r"\b429\b"),
 )
 
