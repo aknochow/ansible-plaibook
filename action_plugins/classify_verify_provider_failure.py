@@ -43,6 +43,7 @@ _PERMANENT = (
 
 _QUOTA = (
     re.compile(r"rate[ _-]?limit", re.IGNORECASE),
+    re.compile(r"usage limit", re.IGNORECASE),
     re.compile(r"\b429\b"),
 )
 
@@ -92,6 +93,15 @@ def provider_failure_class(msg: str) -> str:
     return "unknown"
 
 
+def classify_failure(msg: str, limit_reached: bool = False) -> str:
+    """provider_failure_class, but quota whenever the module saw a reached limit.
+
+    aknochow.claude.agent sets limit_reached from a rejected rate-limit
+    event, even when its error message does not name the limit.
+    """
+    return "quota" if limit_reached else provider_failure_class(msg)
+
+
 def provider_failure_is_retryable(msg: str) -> bool:
     """True only for a known transient provider message."""
     return provider_failure_class(msg) in _RETRYABLE_CLASSES
@@ -112,6 +122,7 @@ class ActionModule(ActionBase):
         msg = self._task.args.get("msg")
         if not isinstance(msg, str):
             msg = "" if msg is None else str(msg)
-        result["failure_class"] = provider_failure_class(msg)
+        limit_reached = self._task.args.get("limit_reached") in (True, "true", "True")
+        result["failure_class"] = classify_failure(msg, limit_reached)
         result["retryable"] = result["failure_class"] in _RETRYABLE_CLASSES
         return result
