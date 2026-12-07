@@ -30,7 +30,7 @@ RESCAN = ROOT / ".github" / "workflows" / "ee-rescan.yml"
 CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 BASE = (
     "registry.access.redhat.com/hi/python:3.12-builder"
-    "@sha256:d0c20fb11396ef2486bb80ee94fb82fd0a4c989d51ccb04d65754be5dbd6044b"
+    "@sha256:59676f336fc3042db1cad7e0d99166ae49083d288c7f4cd58ff76e4abf896fad"
 )
 
 
@@ -289,7 +289,7 @@ def test_trivyignore_covers_only_the_pip_vendored_setuptools():
     assert ids == {"CVE-2025-47273"}
     for item in findings:
         assert item["statement"] == "vulnerable module not present in the image"
-        assert str(item["expired_at"]) == "2026-11-30"
+        assert str(item["expired_at"]) == "2027-01-28"
         assert item["purls"]
 
 
