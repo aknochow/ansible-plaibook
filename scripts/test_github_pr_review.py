@@ -1329,6 +1329,13 @@ def test_a_cut_off_private_key_is_redacted_to_the_end(quoted):
         "aws_secret_access_key: " + "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY",
         '"SecretAccessKey": "' + "wJalrXUtnFEMI/K7MDENG/" + 'bPxRfiCYEXAMPLEKEY"',
         '"SessionToken": "' + "IQoJb3JpZ2luX2VjE" + "B" * 40 + '"',
+        "PROD_AWS_SECRET_ACCESS_KEY=" + "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY",
+        "TF_VAR_aws_secret_access_key=" + "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY",
+        'awsSessionToken: "' + "IQoJb3JpZ2luX2VjE" + "C" * 40 + '"',
+        "aws_secret_key: " + "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY",
+        "security_token: " + "IQoJb3JpZ2luX2VjE" + "D" * 40,
+        "aws configure set aws_session_token " + "IQoJb3JpZ2luX2VjE" + "E" * 40,
+        "creds['aws_secret_access_key'] = '" + "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY'",
     ],
 )
 def test_aws_secret_key_and_session_token_values_are_redacted(assignment):
