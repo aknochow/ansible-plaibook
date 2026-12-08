@@ -27,7 +27,7 @@ REQUIREMENTS = ROOT / "collections-requirements.yml"
 # Fetch only this reviewed commit. A pull request that changes the pin
 # must change these constants too; the YAML values are never passed to git.
 ALLOWED_REMOTE = "https://github.com/aknochow/ansible-openshell.git"
-ALLOWED_SHA = "f158adcaaa635cadfcb105714a1be24fd706442c"
+ALLOWED_SHA = "f581e216f24fe07ddbf6fe5a581e4501437481c8"
 
 
 def _openshell_pin() -> tuple[str, str]:
