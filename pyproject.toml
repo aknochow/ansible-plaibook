@@ -89,11 +89,11 @@ select = ["E", "F", "I"]
 "roles/*" = ["E402", "E501"]
 
 [tool.uv]
-# GHSA-69hj-f68j-2879 and GHSA-8mx5-7m5m-r77g are fixed in filelock
-# 4.2.1, which requires Python 3.11. 3.11+ stays on 4.2.4. 3.10 has
-# no patched release and stays on 3.20.3. osv-scanner.toml ignores
-# those two IDs for that marker.
+# The filelock advisories in osv-scanner.toml are fixed in 4.2.1,
+# 4.2.12, and 4.3.0, which all require Python 3.11. 3.11+ is held at
+# 4.3.0 or newer. 3.10 has no patched release and stays on 3.20.3.
+# osv-scanner.toml ignores those IDs for that marker.
 constraint-dependencies = [
-    "filelock>=4.2.4; python_version >= '3.11'",
+    "filelock>=4.3.0; python_version >= '3.11'",
     "filelock>=3.8.2,<3.20.4; python_version < '3.11'",
 ]

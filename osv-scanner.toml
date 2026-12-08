@@ -1,17 +1,160 @@
 # filelock 4.2.1 fixes these two advisories and requires Python >=3.11.
 # Python 3.10 has no patched release. uv.lock keeps 3.20.3 on that
-# marker and 4.2.4 on 3.11+. Drop the ignores if a 3.10 backport
+# marker and 4.3.3 on 3.11+. Drop the ignores if a 3.10 backport
 # exists or this repo stops locking 3.10.
 
 [[IgnoredVulns]]
 id = "GHSA-69hj-f68j-2879"
 ignoreUntil = 2027-01-28
-reason = "Python 3.10 lock is filelock 3.20.3. The fix, 4.2.1, requires Python 3.11. 3.11 and newer are locked to 4.2.4."
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.2.1, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
 
 [[IgnoredVulns]]
 id = "GHSA-8mx5-7m5m-r77g"
 ignoreUntil = 2027-01-28
-reason = "Windows filelock advisory. The fix requires Python 3.11. 3.10 stays on 3.20.3; 3.11 and newer are locked to 4.2.4."
+reason = "Windows filelock advisory. The fix requires Python 3.11. 3.10 stays on 3.20.3; 3.11 and newer are locked to 4.3.3."
+
+# filelock 4.2.12 and 4.3.0 fix these advisories and require Python
+# >=3.11. No 3.x release is outside their affected ranges. filelock is a
+# dev-only dependency of ansible-lint: it is not a plaibook runtime
+# dependency, not in plaibook/hashed/, and not in the execution
+# environment. uv.lock keeps 3.20.3 on the 3.10 marker and 4.3.3 on
+# 3.11+. Drop the ignores if a 3.10 backport exists or this repo stops
+# locking 3.10.
+
+[[IgnoredVulns]]
+id = "GHSA-22wc-j8c9-7gxg"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.3.0, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
+
+[[IgnoredVulns]]
+id = "GHSA-386w-3w6q-9c53"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.2.12, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
+
+[[IgnoredVulns]]
+id = "GHSA-57mc-wxv7-332q"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.3.0, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
+
+[[IgnoredVulns]]
+id = "GHSA-5qxg-3g64-7g62"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.3.0, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
+
+[[IgnoredVulns]]
+id = "GHSA-6hxh-7x44-pwfg"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.3.0, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
+
+[[IgnoredVulns]]
+id = "GHSA-6w8w-m5rc-xhvp"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.3.0, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
+
+[[IgnoredVulns]]
+id = "GHSA-7mx6-8qvh-pvc4"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.3.0, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
+
+[[IgnoredVulns]]
+id = "GHSA-8f2v-28m2-26xx"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.3.0, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
+
+[[IgnoredVulns]]
+id = "GHSA-8gxc-gmm5-cjc4"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.3.0, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
+
+[[IgnoredVulns]]
+id = "GHSA-c7vg-7rqj-fjhq"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.3.0, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
+
+[[IgnoredVulns]]
+id = "GHSA-cx2x-xp53-fq3w"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.3.0, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
+
+[[IgnoredVulns]]
+id = "GHSA-f37p-fqrx-f498"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.3.0, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
+
+[[IgnoredVulns]]
+id = "GHSA-f65c-c2qh-wf3m"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.3.0, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
+
+[[IgnoredVulns]]
+id = "GHSA-fff3-xpx8-wvvv"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.3.0, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
+
+[[IgnoredVulns]]
+id = "GHSA-fmp2-7mgr-gp5h"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.3.0, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
+
+[[IgnoredVulns]]
+id = "GHSA-gqj6-5294-r46r"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.3.0, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
+
+[[IgnoredVulns]]
+id = "GHSA-h4mc-mqxc-5vrm"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.3.0, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
+
+[[IgnoredVulns]]
+id = "GHSA-hjx8-83j4-9x3q"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.3.0, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
+
+[[IgnoredVulns]]
+id = "GHSA-j77v-qg7h-37qr"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.3.0, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
+
+[[IgnoredVulns]]
+id = "GHSA-jcqr-c9r9-vgjh"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.3.0, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
+
+[[IgnoredVulns]]
+id = "GHSA-jw9g-h6rh-jp8v"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.3.0, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
+
+[[IgnoredVulns]]
+id = "GHSA-q5j8-xrw5-8mhf"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.3.0, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
+
+[[IgnoredVulns]]
+id = "GHSA-qg3h-xpfc-449f"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.3.0, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
+
+[[IgnoredVulns]]
+id = "GHSA-qhq2-c99f-cqjv"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.3.0, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
+
+[[IgnoredVulns]]
+id = "GHSA-v72p-9mx4-gh3c"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.3.0, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
+
+[[IgnoredVulns]]
+id = "GHSA-vggp-mrgc-7g8j"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.3.0, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
+
+[[IgnoredVulns]]
+id = "GHSA-x3f4-g3q6-f985"
+ignoreUntil = 2027-01-28
+reason = "Python 3.10 lock is filelock 3.20.3, a dev-only ansible-lint dependency. The fix, 4.3.0, requires Python 3.11. 3.11 and newer are locked to 4.3.3."
 
 # wcmatch 11.2 fixes this advisory and requires Python >=3.11. It is a
 # dev-only dependency of ansible-lint. uv.lock keeps 11.1 on the 3.10
