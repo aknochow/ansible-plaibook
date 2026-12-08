@@ -1338,6 +1338,8 @@ def test_a_cut_off_private_key_is_redacted_to_the_end(quoted):
         "aws configure set aws_session_token " + "IQoJb3JpZ2luX2VjE" + "E" * 40 + "9",
         "creds['aws_secret_access_key'] = '" + "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY'",
         "aws-secret-access-key: " + "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY",
+        ":secret_access_key => '" + "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY'",
+        '.sessionToken("' + "IQoJb3JpZ2luX2VjE" + "G" * 40 + '9")',
         "aws-session-token: " + "IQoJb3JpZ2luX2VjE" + "F" * 40 + "9",
     ],
 )
