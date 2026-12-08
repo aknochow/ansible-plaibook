@@ -42,6 +42,10 @@ _CREDENTIAL_TOKEN = re.compile(
     r"glpat-[A-Za-z0-9_\-]{8,}|sk-proj-[A-Za-z0-9_\-]{8,}|sk-ant-[A-Za-z0-9_\-]{8,}|"
     r"sk_live_[A-Za-z0-9]{8,}|sk_test_[A-Za-z0-9]{8,}|AKIA[0-9A-Z]{16}|"
     r"ASIA[0-9A-Z]{16}|\bxai-[A-Za-z0-9_\-]{20,}|\bsk-[A-Za-z0-9_\-]{20,}|"
+    # An AWS secret key or session token has no prefix: match the value
+    # where it is assigned, in shell, env, YAML or STS JSON form.
+    r"(?i:\b(?:aws_secret_access_key|aws_session_token|SecretAccessKey|SessionToken)"
+    r"[\"']?\s*[:=]\s*[\"']?[A-Za-z0-9/+=]{16,})|"
     r"AIza[0-9A-Za-z_\-]{35}|xox[abprs]-[A-Za-z0-9\-]{10,}|"
     # A whole PEM block first: an encrypted one has a blank line inside.
     # A block whose END line a quote cut off runs to the end of the text.

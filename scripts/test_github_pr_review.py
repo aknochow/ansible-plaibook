@@ -1319,3 +1319,29 @@ def test_a_cut_off_private_key_is_redacted_to_the_end(quoted):
     assert "QUJDREVGR0hJSktMTU5PUA" not in redacted
     assert redacted.startswith("Evidence:\n")
     assert redacted.endswith("[redacted credential]")
+
+
+@pytest.mark.parametrize(
+    "assignment",
+    [
+        "AWS_SECRET_ACCESS_KEY=" + "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY",
+        "export aws_session_token='" + "IQoJb3JpZ2luX2VjE" + "A" * 40 + "'",
+        "aws_secret_access_key: " + "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY",
+        '"SecretAccessKey": "' + "wJalrXUtnFEMI/K7MDENG/" + 'bPxRfiCYEXAMPLEKEY"',
+        '"SessionToken": "' + "IQoJb3JpZ2luX2VjE" + "B" * 40 + '"',
+    ],
+)
+def test_aws_secret_key_and_session_token_values_are_redacted(assignment):
+    from github_pr_review import redact_credentials
+
+    redacted = redact_credentials(f"Evidence: {assignment}")
+    assert "EXAMPLEKEY" not in redacted
+    assert "IQoJb3JpZ2luX2VjE" not in redacted
+    assert "[redacted credential]" in redacted
+
+
+def test_aws_names_without_a_value_are_left_alone():
+    from github_pr_review import redact_credentials
+
+    text = "Set AWS_SECRET_ACCESS_KEY in the environment; the SessionToken field is optional."
+    assert redact_credentials(text) == text
