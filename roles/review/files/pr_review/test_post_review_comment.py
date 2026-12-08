@@ -77,7 +77,6 @@ def test_post_gitlab_mock():
         assert args[1] == {"body": "## Review Verdict: READY"}
 
 
-
 # Built at run time so no credential-shaped literal sits in the source.
 _FAKE_TOKEN = "sk-ant-" + "oat01-" + "x" * 24
 

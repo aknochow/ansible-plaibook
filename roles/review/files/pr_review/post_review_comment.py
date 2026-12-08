@@ -31,9 +31,9 @@ _SAFE_HOST_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]*(?::\d+)?$")
 
 # A finding can quote a token from the diff, or one a review agent was
 # tricked into reading. Every prefix in plaibook.task_failures._PREFIX_TOKEN,
-# plus xAI, other OpenAI, AWS temporary, Google and Slack keys and PEM
-# private keys. Kept in this file because this script
-# runs standalone and cannot import plaibook.
+# plus xAI, other OpenAI, AWS temporary, Google and Slack keys, AWS secret
+# keys and session tokens, and PEM and PGP private keys. Kept in this
+# file because this script runs standalone and cannot import plaibook.
 # post_review_comment.py and github_pr_review.py carry the same pattern,
 # and a test keeps them equal.
 _CREDENTIAL_TOKEN = re.compile(
@@ -44,17 +44,18 @@ _CREDENTIAL_TOKEN = re.compile(
     r"ASIA[0-9A-Z]{16}|\bxai-[A-Za-z0-9_\-]{20,}|\bsk-[A-Za-z0-9_\-]{20,}|"
     # An AWS secret key or session token has no prefix: match the value
     # after its name, with any prefix (TF_VAR_, PROD_), in snake, camel or
-    # STS JSON case, and after =, : or a space (aws configure set).
-    r"(?i:(?:aws_?)?(?:secret_?access_?key|secret_?key|session_?token|security_?token)"
-    r"[\"'\]]{0,2}(?:\s*[:=]\s*|\s+)[\"']?[A-Za-z0-9/+=]{16,})|"
+    # kebab or STS JSON case, and after =, : or a space (aws configure set).
+    # The value must hold a digit, / or +, so a long identifier is left alone.
+    r"(?i:(?:aws[_-]?)?(?:secret[_-]?access[_-]?key|secret[_-]?key|session[_-]?token|security[_-]?token)"
+    r"[\"'\]]{0,2}(?:\s*[:=]\s*|\s+)[\"']?(?=[A-Za-z0-9/+=]*[0-9/+])[A-Za-z0-9/+=]{16,})|"
     r"AIza[0-9A-Za-z_\-]{35}|xox[abprs]-[A-Za-z0-9\-]{10,}|"
     # A whole PEM block first: an encrypted one has a blank line inside.
     # A block whose END line a quote cut off runs to the end of the text.
     # Its body may be indented, split across string literals or diff lines,
     # or follow encrypted-key headers and a blank line, so no shorter stop
     # is safe. A rare cut-off key costs the rest of the comment.
-    r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----|"
-    r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*"
+    r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|"
+    r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*"
 )
 
 

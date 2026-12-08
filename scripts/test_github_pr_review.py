@@ -1272,6 +1272,7 @@ def test_credential_pattern_covers_task_failures_and_matches_the_local_poster():
         "AIza" + "d" * 35,
         "xoxb-" + "1" * 12,
         "-----BEGIN " + "RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----",
+        "-----BEGIN " + "PGP PRIVATE KEY BLOCK-----\n\nlQOYBF\n-----END PGP PRIVATE KEY BLOCK-----",
         "-----BEGIN " + "RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,00\n\n"
         "QUJDREVGR0hJSktMTU5PUA==\n-----END RSA PRIVATE KEY-----",
     ],
@@ -1325,17 +1326,19 @@ def test_a_cut_off_private_key_is_redacted_to_the_end(quoted):
     "assignment",
     [
         "AWS_SECRET_ACCESS_KEY=" + "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY",
-        "export aws_session_token='" + "IQoJb3JpZ2luX2VjE" + "A" * 40 + "'",
+        "export aws_session_token='" + "IQoJb3JpZ2luX2VjE" + "A" * 40 + "9'",
         "aws_secret_access_key: " + "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY",
         '"SecretAccessKey": "' + "wJalrXUtnFEMI/K7MDENG/" + 'bPxRfiCYEXAMPLEKEY"',
-        '"SessionToken": "' + "IQoJb3JpZ2luX2VjE" + "B" * 40 + '"',
+        '"SessionToken": "' + "IQoJb3JpZ2luX2VjE" + "B" * 40 + '9"',
         "PROD_AWS_SECRET_ACCESS_KEY=" + "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY",
         "TF_VAR_aws_secret_access_key=" + "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY",
-        'awsSessionToken: "' + "IQoJb3JpZ2luX2VjE" + "C" * 40 + '"',
+        'awsSessionToken: "' + "IQoJb3JpZ2luX2VjE" + "C" * 40 + '9"',
         "aws_secret_key: " + "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY",
-        "security_token: " + "IQoJb3JpZ2luX2VjE" + "D" * 40,
-        "aws configure set aws_session_token " + "IQoJb3JpZ2luX2VjE" + "E" * 40,
+        "security_token: " + "IQoJb3JpZ2luX2VjE" + "D" * 40 + "9",
+        "aws configure set aws_session_token " + "IQoJb3JpZ2luX2VjE" + "E" * 40 + "9",
         "creds['aws_secret_access_key'] = '" + "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY'",
+        "aws-secret-access-key: " + "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY",
+        "aws-session-token: " + "IQoJb3JpZ2luX2VjE" + "F" * 40 + "9",
     ],
 )
 def test_aws_secret_key_and_session_token_values_are_redacted(assignment):
@@ -1352,3 +1355,22 @@ def test_aws_names_without_a_value_are_left_alone():
 
     text = "Set AWS_SECRET_ACCESS_KEY in the environment; the SessionToken field is optional."
     assert redact_credentials(text) == text
+
+
+def test_long_identifiers_after_aws_names_are_left_alone():
+    from github_pr_review import redact_credentials
+
+    for text in ("session_token: SessionTokenResponse", "secret_key = SecretKeyRotationPolicy"):
+        assert redact_credentials(text) == text
+
+
+def test_a_cut_off_key_keeps_the_comment_and_summary_markers():
+    from github_pr_review import SUMMARY_MARKER, finding_key, render_comment
+
+    finding = dict(_finding(), evidence="-----BEGIN " + "RSA PRIVATE KEY-----")
+    comment = render_comment(finding)
+    assert comment.rstrip().endswith(f"<!-- plaibook-finding:{finding_key(finding)} -->")
+    assert "[redacted credential]" in comment
+    actions = plan_comments([finding], [])
+    body = summary_body({"targets": [{"verdict": "NEEDS_CHANGES", "score": 80}]}, actions)
+    assert body.endswith(SUMMARY_MARKER)
