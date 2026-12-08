@@ -157,7 +157,7 @@ are not plaibook dependencies.
 
 | Id | What | SHA | Where |
 |---|---|---|---|
-| `review.caller` | `plai-review.yml` calls the reusable workflow | `55a7293a7ae965a56324751ef25ca774dc5af5bf` | `.github/workflows/plai-review.yml` `uses:` |
+| `review.caller` | `plai-review.yml` calls the reusable workflow | `8cbb491fab6e395d56ec47ba264687af9ce58269` | `.github/workflows/plai-review.yml` `uses:` |
 | `review.checkout` | Both checkouts inside the reusable workflow | `ecddb46bd50cdb5d33baddf21fabb6a5e89d756e` | `.github/workflows/plai-review-run.yml` `ref:` |
 
 Move `review.checkout` first. Then set `review.caller` to the commit
@@ -165,7 +165,7 @@ that contains those checkout refs. The caller file on the default
 branch is the one `pull_request_target` runs. Do not point the caller
 at a commit whose workflow still checks out the previous tree.
 `ecddb46bd50cdb5d33baddf21fabb6a5e89d756e` is release v0.1.33.
-`review.caller` is `55a7293a7ae965a56324751ef25ca774dc5af5bf`.
+`review.caller` is `8cbb491fab6e395d56ec47ba264687af9ce58269`.
 That commit contains these checkout refs, so the called workflow
 checks out `ecddb46`. It is not `ecddb46` itself: that tree's
 workflow file still checks out the previous `review.checkout` tree.
