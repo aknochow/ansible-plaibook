@@ -1339,6 +1339,8 @@ def test_a_cut_off_private_key_is_redacted_to_the_end(quoted):
         "creds['aws_secret_access_key'] = '" + "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY'",
         "aws-secret-access-key: " + "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY",
         ":secret_access_key => '" + "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY'",
+        "`aws_secret_access_key`: `" + "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY`",
+        '{\\"aws_session_token\\": \\"' + "IQoJb3JpZ2luX2VjE" + "H" * 40 + '9\\"}',
         '.sessionToken("' + "IQoJb3JpZ2luX2VjE" + "G" * 40 + '9")',
         "aws-session-token: " + "IQoJb3JpZ2luX2VjE" + "F" * 40 + "9",
     ],
@@ -1374,5 +1376,6 @@ def test_a_cut_off_key_keeps_the_comment_and_summary_markers():
     assert comment.rstrip().endswith(f"<!-- plaibook-finding:{finding_key(finding)} -->")
     assert "[redacted credential]" in comment
     actions = plan_comments([finding], [])
+    assert actions[0]["op"] == "unanchored"
     body = summary_body({"targets": [{"verdict": "NEEDS_CHANGES", "score": 80}]}, actions)
     assert body.endswith(SUMMARY_MARKER)

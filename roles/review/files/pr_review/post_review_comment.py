@@ -47,7 +47,7 @@ _CREDENTIAL_TOKEN = re.compile(
     # kebab or STS JSON case, and after =, :, =>, ( or a space (aws configure set).
     # The value must hold a digit, / or +, so a long identifier is left alone.
     r"(?i:(?:aws[_-]?)?(?:secret[_-]?access[_-]?key|secret[_-]?key|session[_-]?token|security[_-]?token)"
-    r"[\"'\]]{0,2}(?:\s*(?:[:=]>?|\()\s*|\s+)[\"']?(?=[A-Za-z0-9/+=]*[0-9/+])[A-Za-z0-9/+=]{16,})|"
+    r"[\"'`\\\]]{0,3}(?:\s*(?:[:=]>?|\()\s*|\s+)[\"'`\\]{0,2}(?=[A-Za-z0-9/+=]*[0-9/+])[A-Za-z0-9/+=]{16,})|"
     r"AIza[0-9A-Za-z_\-]{35}|xox[abprs]-[A-Za-z0-9\-]{10,}|"
     # A whole PEM block first: an encrypted one has a blank line inside.
     # A block whose END line a quote cut off runs to the end of the text.
