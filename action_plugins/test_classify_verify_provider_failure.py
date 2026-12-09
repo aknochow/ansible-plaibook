@@ -97,6 +97,8 @@ def test_other_families_keep_their_class_and_result():
         "Claude Agent SDK error: Claude Code returned an error result: "
         "You've hit your session limit · resets 1am (America/New_York) (exit code: 1)",
         "You've hit your weekly limit",
+        "usage-limit reached",
+        "session_limit_exceeded",
     ],
 )
 def test_subscription_usage_limit_is_quota(msg):
