@@ -133,17 +133,20 @@ def bundled_skill_dir() -> Path | None:
     return packaged if (packaged / "SKILL.md").is_file() else None
 
 
-def _skill_files(directory: Path) -> dict[str, bytes]:
+def _skill_files(directory: Path, *, source: bool = False) -> dict[str, bytes]:
     """Every regular file under ``directory``, keyed by POSIX relative path.
 
-    Skips the manifest and other dotfiles. Raises
-    ``SkillError`` on a symlink, so a link inside a copy is never followed
-    or hashed.
+    In an installed copy only plai's manifest is skipped, so a hidden file
+    the user added makes the copy theirs and is never deleted. In the
+    bundled source, dotfiles are skipped. Raises ``SkillError`` on a
+    symlink, so a link inside a copy is never followed or hashed.
     """
     files: dict[str, bytes] = {}
     for path in sorted(directory.rglob("*")):
         relative = path.relative_to(directory)
-        if any(part.startswith(".") for part in relative.parts):
+        if relative.as_posix() == MANIFEST_NAME:
+            continue
+        if source and any(part.startswith(".") for part in relative.parts):
             continue
         if path.is_symlink():
             raise SkillError(f"{relative.as_posix()} is a symlink")
@@ -156,7 +159,7 @@ def _bundled() -> tuple[dict[str, bytes], str]:
     directory = bundled_skill_dir()
     if directory is None:
         raise SkillError(f"this install has no bundled skill (share/skills/{SKILL_NAME}/SKILL.md)")
-    files = _skill_files(directory)
+    files = _skill_files(directory, source=True)
     match = _VERSION.search(files["SKILL.md"].decode("utf-8", errors="replace"))
     if not match or _PARTS.fullmatch(match.group(1)) is None:
         raise SkillError(f"{directory / 'SKILL.md'} has no valid version")

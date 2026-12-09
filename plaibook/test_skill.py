@@ -129,6 +129,15 @@ def test_replaces_plais_own_copy_and_drops_files_the_install_no_longer_has(home)
     assert [p.name for p in copy.parent.iterdir()] == ["plai"]
 
 
+def test_a_dotfile_in_the_bundled_skill_is_not_installed(home, bundled):
+    (home / ".claude").mkdir()
+    (bundled / ".DS_Store").write_bytes(b"finder\n")
+    sync_skill(home)
+    copy = skill_dir(_BY_KEY["claude-code"], home)
+    assert _files(copy) == SOURCE
+    assert _states(sync_skill(home)) == {"claude-code": CURRENT}
+
+
 def test_a_reference_change_alone_makes_plais_copy_stale(home, bundled):
     (home / ".claude").mkdir()
     sync_skill(home)
@@ -142,8 +151,9 @@ def test_a_reference_change_alone_makes_plais_copy_stale(home, bundled):
         lambda copy: (copy / "SKILL.md").write_bytes(b"hand edit\n"),
         lambda copy: (copy / "references" / "output.md").write_bytes(b"hand edit\n"),
         lambda copy: (copy / "references" / "mine.md").write_bytes(b"added by hand\n"),
+        lambda copy: (copy / ".notes").write_bytes(b"hidden, added by hand\n"),
     ],
-    ids=["skill-md", "reference", "added-file"],
+    ids=["skill-md", "reference", "added-file", "added-dotfile"],
 )
 def test_never_replaces_a_copy_edited_in_any_file(home, edit):
     (home / ".claude").mkdir()
