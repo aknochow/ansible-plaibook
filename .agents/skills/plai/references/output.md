@@ -71,11 +71,15 @@ model. Do not recompute them.
 
 ## Exit codes
 
+Read the JSON on stdout first. The exit code alone cannot tell a
+`NEEDS_CHANGES` commit review from a failed run: both exit 2.
+
 | Code | Meaning |
 |---|---|
 | 0 | Review finished. |
-| non-zero with JSON on stdout | `--commit` found `NEEDS_CHANGES`. Read the JSON. |
-| 2 | Usage, config or setup error. Read stderr. |
+| 2, JSON on stdout with `status: ok` | `--commit` found `NEEDS_CHANGES`. Read the JSON. |
+| 2, JSON on stdout, `status` not `ok` | The run failed. `error` says why; stderr has the failed task. |
+| 2, no JSON on stdout | Usage, config or setup error. Read stderr. |
 | 130 | Interrupted. |
 
 ## Files

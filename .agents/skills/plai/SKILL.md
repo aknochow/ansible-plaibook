@@ -70,9 +70,11 @@ verdict, name each Critical and Major finding with its `file`, `line`
 and the first sentence of its `description`, then give counts of the
 rest. Read a finding's `evidence` before you call it real.
 
-Exit code: 0 for a finished review. `plai review --commit` exits non-zero
-when the verdict is `NEEDS_CHANGES`; the JSON is still on stdout. Exit 2 is
-a usage or setup error; read stderr.
+Exit code: read the JSON on stdout before the exit code. `plai review
+--commit` exits 2 when the verdict is `NEEDS_CHANGES`, the same code as a
+failed run, so the code alone does not say which. JSON with `status: ok`
+is a finished review. No JSON on stdout is a usage or setup error; read
+stderr.
 
 ## Reference files
 
