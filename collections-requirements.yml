@@ -10,11 +10,11 @@ collections:
   - name: https://github.com/aknochow/ansible-openshell.git
     type: git
     # SHA is ansible-openshell #46 on main (tests SDK 0.1.9). SDK range is still openshell>=0.1.3,<0.2 from #36.
-    version: f158adcaaa635cadfcb105714a1be24fd706442c
+    version: 1350ea95180da8a128663252c72a1c356c364a64
   - name: https://github.com/aknochow/ansible-claude.git
     type: git
     # SHA is ansible-claude #37 on main (lock off advisories). SDK pins are still anthropic 1.11.0 and claude-agent-sdk 0.2.163 from #30.
-    version: e5522de6a00d26f74aa6204a8dc7d21dcb3cbbdb
+    version: 822ab3a9b400e18a0f89cccb131dc698a62edcaf
   - name: https://github.com/aknochow/ansible-gemini.git
     type: git
     # SHA is ansible-gemini #29 on main (lock off advisories). google-genai 2.27.0 is still the pin from #22.
