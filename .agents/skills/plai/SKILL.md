@@ -40,6 +40,7 @@ install it with `pipx install plaibook` and stop.
 | Review one commit | `plai review --commit --sha <sha> --json` |
 | Review a range of commits | `plai review --commit --sha <base>..<tip> --json` |
 | Review a commit in another repo | `plai review --commit --repo <path> --json` |
+| Review a pushed branch that has no PR | `plai review --branch <org>/<repo>@<branch> --json` |
 | Review a GitHub PR, no posting | `plai review <org>/<repo>/<N> --json` |
 | Review a GitLab MR, no posting | `plai review gitlab:<org>/<repo>/<N> --json` |
 | Re-review with a note for the reviewer | add `--notes "<text>"` |

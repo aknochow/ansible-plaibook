@@ -183,6 +183,21 @@ def test_a_symlink_inside_a_copy_makes_it_the_users(home, tmp_path):
     assert elsewhere.read_text() == "mine\n"
 
 
+def test_a_symlinked_manifest_makes_the_copy_the_users(home, tmp_path):
+    (home / ".claude").mkdir()
+    sync_skill(home)
+    copy = skill_dir(_BY_KEY["claude-code"], home)
+    manifest = copy / MANIFEST_NAME
+    elsewhere = tmp_path / "manifest.json"
+    elsewhere.write_bytes(manifest.read_bytes())
+    manifest.unlink()
+    manifest.symlink_to(elsewhere)
+    result = sync_skill(home)[0]
+    assert result.state == USER_OWNED
+    assert "symlink" in result.detail
+    assert manifest.is_symlink()
+
+
 def test_adopts_an_identical_copy_with_no_manifest(home):
     (home / ".claude").mkdir()
     copy = skill_dir(_BY_KEY["claude-code"], home)

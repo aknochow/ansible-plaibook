@@ -138,18 +138,19 @@ def _skill_files(directory: Path, *, source: bool = False) -> dict[str, bytes]:
 
     In an installed copy only plai's manifest is skipped, so a hidden file
     the user added makes the copy theirs and is never deleted. In the
-    bundled source, dotfiles are skipped. Raises ``SkillError`` on a
-    symlink, so a link inside a copy is never followed or hashed.
+    bundled source, dotfiles are skipped. Raises ``SkillError`` on any
+    symlink, the manifest included, so a link inside a copy is never
+    followed or hashed.
     """
     files: dict[str, bytes] = {}
     for path in sorted(directory.rglob("*")):
         relative = path.relative_to(directory)
+        if path.is_symlink():
+            raise SkillError(f"{relative.as_posix()} is a symlink")
         if relative.as_posix() == MANIFEST_NAME:
             continue
         if source and any(part.startswith(".") for part in relative.parts):
             continue
-        if path.is_symlink():
-            raise SkillError(f"{relative.as_posix()} is a symlink")
         if path.is_file():
             files[relative.as_posix()] = path.read_bytes()
     return files
