@@ -1226,3 +1226,163 @@ def test_gate_keeps_waiting_when_a_response_body_is_cut_short(monkeypatch, capsy
     monkeypatch.setenv("GITHUB_TOKEN", "test-token")
     assert github_pr_review.main(["gate", "--repo", "org/repo", "--sha", "a" * 40]) == 10
     assert capsys.readouterr().out.strip() == "waiting"
+
+
+# Built at run time so no credential-shaped literal sits in the source.
+_FAKE_TOKEN = "sk-ant-" + "oat01-" + "x" * 24
+
+
+def test_published_text_redacts_credential_shaped_strings():
+    finding = _finding()
+    finding["description"] = f"The diff prints {_FAKE_TOKEN} to the log."
+    comment = render_comment(finding)
+    assert _FAKE_TOKEN not in comment
+    assert "[redacted credential]" in comment
+    actions = [{"op": "unanchored", "text": f"Seen: {_FAKE_TOKEN}"}]
+    body = summary_body({"targets": [{"verdict": "NEEDS_CHANGES", "score": 80}]}, actions)
+    assert _FAKE_TOKEN not in body
+    assert "[redacted credential]" in body
+
+
+def test_credential_pattern_covers_task_failures_and_matches_the_local_poster():
+    import importlib.util
+    from pathlib import Path
+
+    import github_pr_review
+
+    from plaibook.task_failures import _PREFIX_TOKEN
+
+    poster_path = Path(__file__).resolve().parents[1] / "roles/review/files/pr_review/post_review_comment.py"
+    spec = importlib.util.spec_from_file_location("post_review_comment_for_test", poster_path)
+    poster = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(poster)
+    pattern = github_pr_review._CREDENTIAL_TOKEN.pattern
+    assert poster._CREDENTIAL_TOKEN.pattern == pattern
+    alternatives = pattern.split("|")
+    for alternative in _PREFIX_TOKEN.pattern.split("|"):
+        assert alternative in alternatives
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "xai-" + "a" * 24,
+        "sk-" + "svcacct-" + "b" * 24,
+        "ASIA" + "C" * 16,
+        "AIza" + "d" * 35,
+        "xoxb-" + "1" * 12,
+        "-----BEGIN " + "RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----",
+        "-----BEGIN " + "PGP PRIVATE KEY BLOCK-----\n\nlQOYBF\n-----END PGP PRIVATE KEY BLOCK-----",
+        "-----BEGIN " + "RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,00\n\n"
+        "QUJDREVGR0hJSktMTU5PUA==\n-----END RSA PRIVATE KEY-----",
+    ],
+)
+def test_other_credential_formats_are_redacted(secret):
+    from github_pr_review import redact_credentials
+
+    redacted = redact_credentials(f"before {secret} after")
+    assert redacted.split() == ["before", "[redacted", "credential]", "after"]
+
+
+def test_a_suggestion_holding_a_credential_is_listed_not_suggested():
+    finding = _finding(replacement=f"token = '{_FAKE_TOKEN}'\n")
+    actions = plan_comments([finding], [])
+    assert actions[0]["op"] == "unanchored"
+    body = summary_body({"targets": [{"verdict": "NEEDS_CHANGES", "score": 80}]}, actions)
+    assert _FAKE_TOKEN not in body
+
+
+def test_kebab_case_names_are_not_redacted_or_demoted():
+    from github_pr_review import redact_credentials
+
+    text = "see risk-assessment-for-the-pipeline-config and task-runner-deployment-config"
+    assert redact_credentials(text) == text
+    finding = _finding(replacement="name: risk-assessment-for-the-pipeline-config\n")
+    assert plan_comments([finding], [])[0]["op"] == "create"
+
+
+@pytest.mark.parametrize(
+    "quoted",
+    [
+        'key = "-----BEGIN ' + 'PRIVATE KEY-----\\nQUJDREVGR0hJSktMTU5PUA==\\nQUJDREVGR0hJSktMTU5PUA=="',
+        '"-----BEGIN ' + 'PRIVATE KEY-----\\n"\n    "QUJDREVGR0hJSktMTU5PUA=="',
+        "------BEGIN " + "PRIVATE KEY-----\n-QUJDREVGR0hJSktMTU5PUA==\n-QUJDREVGR0hJSktMTU5PUA==",
+        "-----BEGIN " + "RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,00\n\n"
+        "QUJDREVGR0hJSktMTU5PUA==\nQUJDREVGR0hJSktMTU5PUA==",
+        "    -----BEGIN " + "RSA PRIVATE KEY-----\n    Proc-Type: 4,ENCRYPTED\n    DEK-Info: AES-128-CBC,00\n\n"
+        "    QUJDREVGR0hJSktMTU5PUA==",
+    ],
+)
+def test_a_cut_off_private_key_is_redacted_to_the_end(quoted):
+    from github_pr_review import redact_credentials
+
+    redacted = redact_credentials(f"Evidence:\n{quoted}\n\nNext paragraph.")
+    assert "QUJDREVGR0hJSktMTU5PUA" not in redacted
+    assert redacted.startswith("Evidence:\n")
+    assert redacted.endswith("[redacted credential]")
+
+
+# Fake AWS values (A: a secret access key, B: a session token), built from
+# short pieces under neutral names, so a secret scanner reading this diff
+# has nothing to match.
+_SAMPLE_A = "wJalrXUtnFEMI" + "/K7MDENG/" + "bPxRfiCYEXAMPLEKEY"
+_SAMPLE_B = "IQoJb3JpZ2luX2VjE" + "x" * 40 + "9"
+
+
+@pytest.mark.parametrize(
+    "assignment",
+    [
+        f"AWS_SECRET_ACCESS_KEY={_SAMPLE_A}",
+        f"export aws_session_token='{_SAMPLE_B}'",
+        f"aws_secret_access_key: {_SAMPLE_A}",
+        f'"SecretAccessKey": "{_SAMPLE_A}"',
+        f'"SessionToken": "{_SAMPLE_B}"',
+        f"PROD_AWS_SECRET_ACCESS_KEY={_SAMPLE_A}",
+        f"TF_VAR_aws_secret_access_key={_SAMPLE_A}",
+        f'awsSessionToken: "{_SAMPLE_B}"',
+        f"aws_secret_key: {_SAMPLE_A}",
+        f"security_token: {_SAMPLE_B}",
+        f"aws configure set aws_session_token {_SAMPLE_B}",
+        f"creds['aws_secret_access_key'] = '{_SAMPLE_A}'",
+        f"aws-secret-access-key: {_SAMPLE_A}",
+        f"aws-session-token: {_SAMPLE_B}",
+        f":secret_access_key => '{_SAMPLE_A}'",
+        f'.sessionToken("{_SAMPLE_B}")',
+        f"`aws_secret_access_key`: `{_SAMPLE_A}`",
+        f'{{\\"aws_session_token\\": \\"{_SAMPLE_B}\\"}}',
+    ],
+)
+def test_aws_secret_key_and_session_token_values_are_redacted(assignment):
+    from github_pr_review import redact_credentials
+
+    redacted = redact_credentials(f"Evidence: {assignment}")
+    assert "EXAMPLEKEY" not in redacted
+    assert "IQoJb3JpZ2luX2VjE" not in redacted
+    assert "[redacted credential]" in redacted
+
+
+def test_aws_names_without_a_value_are_left_alone():
+    from github_pr_review import redact_credentials
+
+    text = "Set AWS_SECRET_ACCESS_KEY in the environment; the SessionToken field is optional."
+    assert redact_credentials(text) == text
+
+
+def test_long_identifiers_after_aws_names_are_left_alone():
+    from github_pr_review import redact_credentials
+
+    for text in ("session_token: SessionTokenResponse", "secret_key = SecretKeyRotationPolicy"):
+        assert redact_credentials(text) == text
+
+
+def test_a_cut_off_key_keeps_the_comment_and_summary_markers():
+    from github_pr_review import SUMMARY_MARKER, finding_key, render_comment
+
+    finding = dict(_finding(), evidence="-----BEGIN " + "RSA PRIVATE KEY-----")
+    comment = render_comment(finding)
+    assert comment.rstrip().endswith(f"<!-- plaibook-finding:{finding_key(finding)} -->")
+    assert "[redacted credential]" in comment
+    actions = plan_comments([finding], [])
+    assert actions[0]["op"] == "unanchored"
+    body = summary_body({"targets": [{"verdict": "NEEDS_CHANGES", "score": 80}]}, actions)
+    assert body.endswith(SUMMARY_MARKER)

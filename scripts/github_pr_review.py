@@ -55,6 +55,41 @@ _SUITES_THAT_NEVER_CREATE_RUNS = {"cursor"}
 _REVIEW_APP = "plai-review[bot]"
 
 
+# A finding can quote a token from the diff, or one a review agent was
+# tricked into reading. Every prefix in plaibook.task_failures._PREFIX_TOKEN,
+# plus xAI, other OpenAI, AWS temporary, Google and Slack keys, AWS secret
+# keys and session tokens, and PEM and PGP private keys. Kept in this
+# file because the publisher copy of this script cannot import plaibook.
+# post_review_comment.py and github_pr_review.py carry the same pattern,
+# and a test keeps them equal.
+_CREDENTIAL_TOKEN = re.compile(
+    r"ghp_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,}|ghs_[A-Za-z0-9_]{8,}|"
+    r"gho_[A-Za-z0-9_]{8,}|ghu_[A-Za-z0-9_]{8,}|ghr_[A-Za-z0-9_]{8,}|"
+    r"glpat-[A-Za-z0-9_\-]{8,}|sk-proj-[A-Za-z0-9_\-]{8,}|sk-ant-[A-Za-z0-9_\-]{8,}|"
+    r"sk_live_[A-Za-z0-9]{8,}|sk_test_[A-Za-z0-9]{8,}|AKIA[0-9A-Z]{16}|"
+    r"ASIA[0-9A-Z]{16}|\bxai-[A-Za-z0-9_\-]{20,}|\bsk-[A-Za-z0-9_\-]{20,}|"
+    # An AWS secret key or session token has no prefix: match the value
+    # after its name, with any prefix (TF_VAR_, PROD_), in snake, camel or
+    # kebab or STS JSON case, and after =, :, =>, ( or a space (aws configure set).
+    # The value must hold a digit, / or +, so a long identifier is left alone.
+    r"(?i:(?:aws[_-]?)?(?:secret[_-]?access[_-]?key|secret[_-]?key|session[_-]?token|security[_-]?token)"
+    r"[\"'`\\\]]{0,3}(?:\s*(?:[:=]>?|\()\s*|\s+)[\"'`\\]{0,2}(?=[A-Za-z0-9/+=]*[0-9/+])[A-Za-z0-9/+=]{16,})|"
+    r"AIza[0-9A-Za-z_\-]{35}|xox[abprs]-[A-Za-z0-9\-]{10,}|"
+    # A whole PEM block first: an encrypted one has a blank line inside.
+    # A block whose END line a quote cut off runs to the end of the text.
+    # Its body may be indented, split across string literals or diff lines,
+    # or follow encrypted-key headers and a blank line, so no shorter stop
+    # is safe. A rare cut-off key costs the rest of the comment.
+    r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|"
+    r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*"
+)
+
+
+def redact_credentials(text: str) -> str:
+    """Replace credential-shaped strings before a review leaves the machine."""
+    return _CREDENTIAL_TOKEN.sub("[redacted credential]", text)
+
+
 def finding_key(finding: dict[str, Any]) -> str:
     description = re.sub(r"\s+", " ", str(finding.get("description") or "")).strip()[:120]
     raw = f"{finding.get('file')}:{finding.get('line')}:{finding.get('severity')}:{description}"
@@ -103,7 +138,7 @@ def findings_section(actions: list[dict[str, Any]]) -> str:
             lines.extend(["", _indent_markdown(paragraph)])
         if action.get("suggested"):
             lines.extend(["", _indent_markdown("*See the suggested fix below.*")])
-        items.append("\n".join(lines))
+        items.append(redact_credentials("\n".join(lines)))
     return "\n\n".join(items)
 
 
@@ -126,9 +161,11 @@ def render_comment(finding: dict[str, Any]) -> str:
     rendered_so_far = "\n".join(parts)
     if block not in rendered_so_far:
         raise ValueError(f"{finding.get('file')}:{finding.get('line')} suggestion block was not rendered")
-    parts.append("")
-    parts.append(f"<!-- plaibook-finding:{finding_key(finding)} -->")
-    return "\n".join(parts).strip() + "\n"
+    # Redact before the marker: a cut-off private key redacts to the end
+    # of the text, and the marker must survive for the next run to find
+    # this comment.
+    body = redact_credentials("\n".join(parts).strip())
+    return f"{body}\n\n<!-- plaibook-finding:{finding_key(finding)} -->\n"
 
 
 def _github_login(item: dict[str, Any]) -> str:
@@ -160,10 +197,21 @@ def plan_comments(findings: list[dict[str, Any]], existing: list[dict[str, Any]]
         note = finding_note(finding)
         # A bad replacement is listed in the summary and is not a suggestion.
         # Raising here would discard a finished review at post time.
-        if suggestion_errors(finding) or not _has_replacement(finding):
+        # A suggestion that holds a credential would be posted as the
+        # redaction placeholder, and committing it would break the file.
+        if (
+            suggestion_errors(finding)
+            or not _has_replacement(finding)
+            or _CREDENTIAL_TOKEN.search(str(finding.get("replacement") or ""))
+        ):
             actions.append({"op": "unanchored", "text": note, "note": note, "suggested": False})
             continue
         body = render_comment(finding)
+        # A cut-off private key in the description or evidence redacts to the
+        # end of the text and takes the suggestion block with it.
+        if f"```suggestion\n{suggestion_replacement(finding)}\n```" not in body:
+            actions.append({"op": "unanchored", "text": note, "note": note, "suggested": False})
+            continue
         key = finding_key(finding)
         previous = by_key.get(key)
         anchor = comment_anchor(finding)
@@ -377,8 +425,7 @@ def summary_body(result: dict[str, Any], actions: list[dict[str, Any]]) -> str:
     section = findings_section(actions)
     if section:
         lines.extend(["", "## Findings", "", section])
-    lines.extend(["", SUMMARY_MARKER])
-    return "\n".join(lines)
+    return redact_credentials("\n".join(lines)) + "\n\n" + SUMMARY_MARKER
 
 
 def _head_full_name(pull: dict[str, Any]) -> str:
@@ -1224,8 +1271,7 @@ def failure_notice(result: dict[str, Any] | None, review_rc: str = "") -> str:
         detail = _run_detail(result)
         if detail:
             lines.extend(["", detail])
-    lines.extend(["", SUMMARY_MARKER])
-    return "\n".join(lines)
+    return redact_credentials("\n".join(lines)) + "\n\n" + SUMMARY_MARKER
 
 
 def _cmd_publish(args: argparse.Namespace) -> int:

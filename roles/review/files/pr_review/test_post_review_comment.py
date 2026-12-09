@@ -76,3 +76,16 @@ def test_post_gitlab_mock():
         assert args[0] == "https://gitlab.example.com/api/v4/projects/org%2Frepo/merge_requests/8/notes"
         assert args[1] == {"body": "## Review Verdict: READY"}
 
+
+# Built at run time so no credential-shaped literal sits in the source.
+_FAKE_TOKEN = "sk-ant-" + "oat01-" + "x" * 24
+
+
+def test_post_github_redacts_credential_shaped_strings(tmp_path):
+    findings_path = tmp_path / "findings.md"
+    findings_path.write_text(f"Evidence: {_FAKE_TOKEN}", encoding="utf-8")
+
+    with patch("post_review_comment.http_post", return_value=(201, "{}")) as mock_post:
+        post_github("org/repo", "42", str(findings_path))
+        args, _kwargs = mock_post.call_args
+        assert args[1] == {"body": "Evidence: [redacted credential]"}
