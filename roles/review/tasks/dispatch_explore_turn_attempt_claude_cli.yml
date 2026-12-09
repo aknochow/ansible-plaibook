@@ -37,6 +37,9 @@
     cwd: "{{ review_repo_path }}"
   environment:
     ANTHROPIC_API_KEY: ""
+    # Keep the login's claude.ai connectors (Drive, Docs, ...) out of
+    # the session: a prompt injection in the diff must not reach them.
+    ENABLE_CLAUDEAI_MCP_SERVERS: "false"
   register: _claude_cli_explore_raw
 
 - name: "Claude CLI: record this attempt's usage for the pipeline-wide stats summary"
