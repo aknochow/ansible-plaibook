@@ -1149,7 +1149,8 @@ def _skill_before_review() -> None:
     stale = review_skill.stale_copies()
     if stale:
         print(
-            "The plai skill copy for agent CLIs is out of date. Run plai skill install to refresh it.",
+            "Note: the plai skill copy for agent CLIs is out of date. This review is not affected. "
+            "Run plai skill install to refresh it.",
             file=sys.stderr,
         )
 
