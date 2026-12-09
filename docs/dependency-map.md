@@ -80,7 +80,7 @@ SHA.
 | Id | Collection | SHA | Which change |
 |---|---|---|---|
 | `collection.openshell` | ansible-openshell | `1350ea95180da8a128663252c72a1c356c364a64` | ansible-openshell #49. Its development lock tests SDK 0.1.11. SDK range is still `openshell>=0.1.3,<0.2` from #36. |
-| `collection.claude` | ansible-claude | `e5522de6a00d26f74aa6204a8dc7d21dcb3cbbdb` | ansible-claude #37. Lock off published advisories. SDK pins are still `anthropic` 1.11.0 and `claude-agent-sdk` 0.2.163 from #30. |
+| `collection.claude` | ansible-claude | `822ab3a9b400e18a0f89cccb131dc698a62edcaf` | ansible-claude #39. `agent` returns `rate_limit` and `limit_reached`, which the claude\_cli limit stop reads. SDK pins are still `anthropic` 1.11.0 and `claude-agent-sdk` 0.2.163 from #30. |
 | `collection.gemini` | ansible-gemini | `3242c63b1ab50f62336aeb66ae7bbd57901c76cf` | ansible-gemini #29. Lock off published advisories. `google-genai` 2.27.0 is still the pin from #22. |
 | `collection.openai` | ansible-openai | `136ca89afc96ee2a1c23bc66f649373439106b20` | ansible-openai #32. Lock off published advisories. The collection locks `openai` 3.29.0 since #27. |
 | `collection.xai` | ansible-xai | `dfbb12ef6b1b93b9f706d198d2e56d206de11e2a` | ansible-xai #3. `agent_family=xai` calls `aknochow.xai.chat`. `xai-sdk` 1.21.0 is the hashed pin. That revision sends `conversation_id` as `x-grok-conv-id`, keeps tool calls on assistant turns, reports `attempts` usage, spends one `timeout` budget across retries, and accepts a response that repeats the same JSON object. |
