@@ -60,7 +60,7 @@ pipx install plaibook
 
 Run `plai --help` to see the commands. Upgrade that install later with
 `plai update`. The first `plai update` or interactive `plai review` also
-asks whether to install the review skill for the agent CLIs it finds.
+asks whether to install the plai skill for the agent CLIs it finds.
 Version output, the upgrade rules, and the skill setting are in
 [Upgrade an installed CLI](#upgrade-an-installed-cli).
 
@@ -302,14 +302,19 @@ PyPI release. `--branch` checks the recorded spec after install.
 non-interactive run must pass `-y` or `--yes`. Without a terminal, the
 command cancels.
 
-`plai` can install its review skill for the agent CLIs on the machine.
+`plai` can install its skill for the agent CLIs on the machine. The
+skill tells an agent how to run `plai review --json` and read the result;
+[The plai skill for agents](agent-skill.md) describes it, and
+`plai skill` prints it.
 The first interactive `plai review` or `plai update` lists the CLIs it
 finds and asks once. The answer is saved as `plai_skill: enabled` or
 `plai_skill: disabled` in `~/.config/ansible-plaibook/vars.yml`, and
 `plai update` shows it before upgrading. A run without a terminal never
 asks and never writes a skill. Change the setting with
-`plai update --skill enabled` or `plai update --skill disabled`.
-Disabling stops updates and leaves existing copies in place.
+`plai skill enable` or `plai skill disable` (`plai update --skill
+enabled|disabled` still works). Disabling stops updates and leaves
+existing copies in place. `plai skill status` lists each copy and writes
+nothing.
 
 | Location | Agent CLIs that read it |
 | --- | --- |
@@ -320,12 +325,14 @@ Disabling stops updates and leaves existing copies in place.
 A location is used only when one of its CLIs is on `PATH` or has its
 config directory. When enabled, `plai update` refreshes each copy after
 a successful upgrade, and `plai update --check` lists each location's
-state without writing. plai writes a `.plaibook-managed.json` next to
-each copy and replaces only a copy that still matches it. A hand-edited
+state without writing. Each copy is `SKILL.md` plus `references/`. plai
+writes a `.plaibook-managed.json` with the hash of every file and
+replaces only a copy whose files all still match it. A hand-edited
 copy, a copy with no manifest, and a symlink are reported and left
 alone. So is a skills directory that is itself a symlink, unless it
 points at another location in the table. Remove one to let plai manage
-that location. Cursor and OpenCode
+that location. When two locations share one folder, status says
+`shared` and names the copy that CLI reads. Cursor and OpenCode
 read both `~/.claude/skills` and `~/.agents/skills`; OpenCode logs a
 duplicate-name warning and loads one copy.
 

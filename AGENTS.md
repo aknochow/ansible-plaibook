@@ -8,6 +8,7 @@ output, check these first:
 - [CONTRIBUTING.md](CONTRIBUTING.md): branch names, commits, test and lint commands
 - [README.md](README.md): short install page. Links to `docs/`. Not flydocs-generated. The AAP image version in this file is what `scripts/release_version.py` bumps.
 - [docs/](docs/): OKF-compliant docs (`flydocs build`/`flydocs lint` to render/validate)
+- [docs/agent-skill.md](docs/agent-skill.md): the `plai` agent skill, `plai skill` (print, topics, status/enable/disable/install), the installed copies and the rename from `ansible-plaibook-review`
 - [docs/architecture.md](docs/architecture.md): how the review pipeline is built: the consolidated review role, domain-specific steering, and independent verification
 - [docs/dependency-map.md](docs/dependency-map.md): which project pins which collection SHA, SDK, OpenShell gateway, and review-workflow ref. Update the row in the same commit as the pin. A sibling checkout is not a pin.
 - [docs/getting-started.md](docs/getting-started.md): run a first review with `plai review` / `plaibook review`, and `ansible-playbook review.yml` for AAP, and read its output
@@ -17,7 +18,7 @@ output, check these first:
 - [docs/reference.md](docs/reference.md): every variable that controls a `review.yml` run, its default, and what it changes
 - [docs/sandbox-and-agent-safety.md](docs/sandbox-and-agent-safety.md): how OpenShell sandboxes combine with model calls, and the pattern deliberately not used
 - [docs/ansible.md](docs/ansible.md): the job template, scoring, and the Ansible tools the playbook uses
-- [.agents/skills/ansible-plaibook-review/SKILL.md](.agents/skills/ansible-plaibook-review/SKILL.md): how to run `plai review` / `plaibook review` (and the AAP path `ansible-playbook review.yml`) and read `last_run.<run_id>.json` correctly. Any agent CLI that loads `.agents/skills` or `~/.agents/skills` can use it, including the Grok CLI, Cursor, Codex, and others. Claude Code does not read `.agents/`, so `.claude/skills/ansible-plaibook-review` is a symlink to this directory. Claude Code v2.1.277+ can read a repo `AGENTS.md` when no `CLAUDE.md` is present; if `CLAUDE.md` exists, Claude reads that file only unless it `@`-imports `AGENTS.md` or Project instructions is `claude-md-and-agents-md`. This checkout's `CLAUDE.md` is `@AGENTS.md`. Claude's config directory remains `.claude/`.
+- [.agents/skills/plai/SKILL.md](.agents/skills/plai/SKILL.md): how to run `plai review ... --json` / `plaibook review` and read its result, with topic files in `references/` (also printed by `plai skill` and `plai skill <topic>`; see [docs/agent-skill.md](docs/agent-skill.md)). Any agent CLI that loads `.agents/skills` or `~/.agents/skills` can use it, including the Grok CLI, Cursor, Codex, and others. Claude Code does not read `.agents/`, so `.claude/skills/plai` is a symlink to this directory. Claude Code v2.1.277+ can read a repo `AGENTS.md` when no `CLAUDE.md` is present; if `CLAUDE.md` exists, Claude reads that file only unless it `@`-imports `AGENTS.md` or Project instructions is `claude-md-and-agents-md`. This checkout's `CLAUDE.md` is `@AGENTS.md`. Claude's config directory remains `.claude/`.
 
 ## What this repo is
 

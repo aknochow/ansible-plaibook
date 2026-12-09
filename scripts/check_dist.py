@@ -19,7 +19,8 @@ WHEEL_FILES = (
     "plaibook/share/review.yml",
     "plaibook/share/ansible.cfg",
     "plaibook/share/collections-requirements.yml",
-    "plaibook/share/skills/ansible-plaibook-review/SKILL.md",
+    "plaibook/share/skills/plai/references/output.md",
+    "plaibook/share/skills/plai/SKILL.md",
 )
 
 

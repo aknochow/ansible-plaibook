@@ -19,7 +19,8 @@ SHARE_TREES = (
     "filter_plugins",
     "callback_plugins",
 )
-SKILL_RELATIVE = Path(".agents/skills/ansible-plaibook-review/SKILL.md")
+SKILL_NAME = "plai"
+SKILL_RELATIVE = Path(".agents/skills") / SKILL_NAME
 _IGNORE = shutil.ignore_patterns(
     "__pycache__",
     "*.pyc",
@@ -63,13 +64,13 @@ def materialize_playbook_share(repo_root: Path, dest: Path | None = None) -> Pat
             continue
         shutil.copytree(src, target / name, ignore=_IGNORE)
 
+    # The whole skill directory: SKILL.md and references/. plai skill prints
+    # these files, and the installer copies them, so both match this wheel.
     skill_src = source_root / SKILL_RELATIVE
-    if not skill_src.is_file():
-        missing.append(str(SKILL_RELATIVE))
+    if not (skill_src / "SKILL.md").is_file():
+        missing.append(str(SKILL_RELATIVE / "SKILL.md"))
     else:
-        skill_dest = target / "skills" / "ansible-plaibook-review" / "SKILL.md"
-        skill_dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(skill_src, skill_dest)
+        shutil.copytree(skill_src, target / "skills" / SKILL_NAME, ignore=_IGNORE)
 
     if missing:
         raise FileNotFoundError(

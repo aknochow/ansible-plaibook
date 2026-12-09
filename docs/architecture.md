@@ -125,7 +125,9 @@ lens's own reasoning.
   environment that already pins the interpreter.
 - **`~/.cache/ansible-plaibook/last_run.json` is a single global path** with no
   per-session isolation. Concurrent invocations on the same machine race
-  to overwrite it. See [Getting Started](getting-started.md#reading-the-playbook-artifacts).
+  to overwrite it. `plai review --json` prints this run's own result on
+  stdout and avoids the file. Otherwise read the run-scoped
+  `last_run.<run_id>.json`. See [Getting Started](getting-started.md#reading-the-playbook-artifacts).
 - **The self-refuted-finding filter is a reactive regex backstop, not a
   guarantee.** The lens prompt asks the model to self-verify and drop a
   finding it's talked itself out of; in practice this doesn't always

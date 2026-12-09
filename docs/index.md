@@ -18,6 +18,7 @@ Documentation for the review playbook and the `plai` / `plaibook` CLI. The repos
 - [GitHub review check](github-review-check.md). The pull-request check that runs `plai review` after the other checks pass.
 - [Execution environment](execution-environment.md). `ghcr.io/aknochow/plaibook-ee` and `ansible-navigator`.
 - [Models and reasoning effort](models.md). The default model and effort for each provider, and what each setting reaches.
+- [The plai skill for agents](agent-skill.md). `plai skill`, the installed copies, and why the skill text reads the way it does.
 - [Release](release.md). Bump the version, cut a GitHub Release, and publish to PyPI.
 
 ## Concepts

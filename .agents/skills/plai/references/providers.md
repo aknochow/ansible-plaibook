@@ -1,0 +1,42 @@
+# Providers, models and cost
+
+## Which provider ran, and the cost
+
+Read these top-level fields from the `--json` output:
+
+- `agent_family`: provider family.
+- `models`: model ids.
+- `effort`: reasoning effort.
+- `cost_usd`: cost in US dollars. `0` with `cache_hit: true` means no model ran.
+- `total_input_tokens`, `total_output_tokens`: tokens.
+
+Report them as: provider, model, cost. Example:
+`openai, gpt-6-luna, $0.0055`.
+
+## Providers
+
+| `--provider` | Key it needs | Notes |
+|---|---|---|
+| `openai` | `OPENAI_API_KEY`, or `XAI_API_KEY` / `GROK_API_KEY` for Grok | Cheapest. |
+| `xai` | `GROK_API_KEY` | Deeper, costs more. |
+| `gemini` | `GEMINI_API_KEY` or Vertex | |
+| `claude` | `ANTHROPIC_API_KEY` or Vertex | |
+| `claude_cli` | the local `claude` CLI login | Uses the user's Claude subscription. Use only when the user asks. |
+
+Never print, echo or log a key. Check that a key is set with
+`test -n "$NAME" && echo set`, never by printing it.
+
+## Choosing a provider
+
+- The saved default is `agent_family` in
+  `~/.config/ansible-plaibook/vars.yml`. Use it.
+- `--provider <family>` changes the provider for this run and saves it as
+  the new default. Ask the user before you pass it.
+- `-e agent_family=<family>` changes it for this run only.
+
+## Cost
+
+A review costs from under a cent to tens of cents, depending on the
+provider, the model and the size of the diff. A PR review costs more than
+a commit review. Before a paid run, tell the user the provider and that
+it will cost money, and wait for a yes.

@@ -148,7 +148,11 @@ Examples:
   plai update --check
   plai update --branch main
   plai update --branch v0.1.26
-  plai update --skill enabled
+  plai skill
+  plai skill output
+  plai skill --list
+  plai skill status
+  plai skill enable
 """
 
 
@@ -158,6 +162,9 @@ def _prog_name() -> str:
         return "plaibook"
     return name
 
+
+
+SKILL_ACTIONS = ("status", "enable", "disable", "install")
 
 
 def _provider_arg(value: str) -> str:
@@ -377,11 +384,30 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
     update.add_argument(
         "--skill",
         choices=(review_skill.ENABLED, review_skill.DISABLED),
-        help=(
-            "Turn the review skill for agent CLIs on or off (saved as plai_skill "
-            "in vars.yml), then stop. When enabled, plai update keeps a copy "
-            "current for each agent CLI it finds."
+        help="Same as plai skill enable / plai skill disable.",
+    )
+
+    skill = sub.add_parser(
+        "skill",
+        help="Print the plai skill for agents, or manage its installed copies.",
+        description=(
+            "With no argument, print SKILL.md. With a topic, print that "
+            "reference file. Both are the files this install ships, the same "
+            "bytes an installed copy has. status, enable, disable and install "
+            "manage the copies plai keeps for each agent CLI it finds."
         ),
+    )
+    skill.add_argument(
+        "name",
+        nargs="?",
+        metavar="TOPIC|ACTION",
+        help=f"A topic from --list, or one of: {', '.join(SKILL_ACTIONS)}.",
+    )
+    skill.add_argument(
+        "--list",
+        action="store_true",
+        dest="list_topics",
+        help="List the reference topics.",
     )
 
     return parser
@@ -1104,7 +1130,7 @@ def _skill_setting(*, ask: bool) -> str | None:
         print(str(exc), file=sys.stderr)
         return None
     print(
-        f"Saved plai_skill: {chosen} to {path}. Change it with plai update --skill enabled|disabled.",
+        f"Saved plai_skill: {chosen} to {path}. Change it with plai skill enable|disable.",
         file=sys.stderr,
     )
     if chosen == review_skill.ENABLED:
@@ -1123,7 +1149,7 @@ def _skill_before_review() -> None:
     stale = review_skill.stale_copies()
     if stale:
         print(
-            "The review skill for agent CLIs is out of date. Run plai update to refresh it.",
+            "The plai skill copy for agent CLIs is out of date. Run plai skill install to refresh it.",
             file=sys.stderr,
         )
 
@@ -1133,13 +1159,13 @@ def _skill_precheck(args: argparse.Namespace) -> str | None:
     chosen = _skill_setting(ask=_interactive() and not args.check)
     if chosen == review_skill.ENABLED:
         labels = ", ".join(location.label for location in review_skill.detected_locations())
-        print(f"Review skill: enabled ({labels or 'no agent CLIs found'})", file=sys.stderr)
+        print(f"plai skill: enabled ({labels or 'no agent CLIs found'})", file=sys.stderr)
         if args.check:
             review_skill.print_results(review_skill.sync_skill(write=False), stderr=sys.stderr)
     elif chosen == review_skill.DISABLED:
-        print("Review skill: disabled (plai update --skill enabled turns it on)", file=sys.stderr)
+        print("plai skill: disabled (plai skill enable turns it on)", file=sys.stderr)
     else:
-        print("Review skill: not set (plai update --skill enabled turns it on)", file=sys.stderr)
+        print("plai skill: not set (plai skill enable turns it on)", file=sys.stderr)
     return chosen
 
 
@@ -1152,7 +1178,7 @@ def _cmd_update_skill(choice: str) -> int:
     print(f"Saved plai_skill: {choice} to {path}", file=sys.stderr)
     if choice == review_skill.ENABLED:
         return review_skill.sync_to_stderr()
-    print("plai no longer updates the review skill. Existing copies are left in place.", file=sys.stderr)
+    print("plai no longer updates the plai skill. Existing copies are left in place.", file=sys.stderr)
     return 0
 
 
@@ -1168,13 +1194,75 @@ def _sync_review_skill_from_install() -> None:
             timeout=30,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
-        print(f"Could not install the plaibook review skill: {exc}", file=sys.stderr)
+        print(f"Could not install the plai skill: {exc}", file=sys.stderr)
         return
     if result.returncode != 0:
         print(
-            "Review skill sync did not complete successfully after update.",
+            "plai skill sync did not complete successfully after update.",
             file=sys.stderr,
         )
+
+
+def _skill_status() -> int:
+    """Print the setting and each location's copy. Writes nothing."""
+    try:
+        chosen = review_skill.setting(load_vars())
+    except ConfigError as exc:
+        print(str(exc), file=sys.stderr)
+        chosen = None
+    hint = {
+        review_skill.ENABLED: "plai update keeps these copies current",
+        review_skill.DISABLED: "plai does not update these copies; plai skill enable turns it on",
+        None: "plai skill enable turns it on",
+    }[chosen]
+    print(f"plai skill: {chosen or 'not set'} ({hint})")
+    results = review_skill.sync_skill(write=False)
+    if not results:
+        print("  no agent CLIs found")
+    review_skill.print_results(results, stderr=sys.stdout)
+    return 1 if any(item.state == review_skill.ERROR for item in results) else 0
+
+
+def _skill_install() -> int:
+    """Install or refresh the copies now, whatever plai_skill says."""
+    rc = review_skill.sync_to_stderr()
+    if rc == 0:
+        print("plai skill: every copy is in sync", file=sys.stderr)
+    try:
+        chosen = review_skill.setting(load_vars())
+    except ConfigError:
+        chosen = None
+    if chosen != review_skill.ENABLED:
+        print(
+            "plai update will not keep these copies current. plai skill enable turns that on.",
+            file=sys.stderr,
+        )
+    return rc
+
+
+def cmd_skill(args: argparse.Namespace) -> int:
+    """plai skill [TOPIC|ACTION] [--list]."""
+    try:
+        if args.list_topics:
+            if args.name:
+                print("plai skill --list takes no topic", file=sys.stderr)
+                return 2
+            for name, title in review_skill.topics():
+                print(f"{name}\t{title}" if title else name)
+            return 0
+        if args.name == "status":
+            return _skill_status()
+        if args.name == "enable":
+            return _cmd_update_skill(review_skill.ENABLED)
+        if args.name == "disable":
+            return _cmd_update_skill(review_skill.DISABLED)
+        if args.name == "install":
+            return _skill_install()
+        sys.stdout.write(review_skill.read_topic(args.name))
+        return 0
+    except (review_skill.SkillError, OSError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
 
 
 def cmd_update(args: argparse.Namespace) -> int:
@@ -1457,6 +1545,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return cmd_review(args)
         elif args.command == "update":
             return cmd_update(args)
+        elif args.command == "skill":
+            return cmd_skill(args)
         else:
             parser.print_help()
             return 2
