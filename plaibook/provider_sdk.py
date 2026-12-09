@@ -36,12 +36,15 @@ FAMILY_REQUIREMENTS: dict[str, tuple[tuple[str, str], ...]] = {
         ("anthropic", "anthropic"),
         ("claude_agent_sdk", "claude-agent-sdk"),
     ),
+    # aknochow.claude.agent drives the Claude Code CLI bundled in this wheel.
+    "claude_cli": (("claude_agent_sdk", "claude-agent-sdk"),),
     "gemini": (("google.genai", "google-genai"),),
     "xai": (("xai_sdk", "xai-sdk"),),
 }
 FAMILY_HASHED_FILE: dict[str, str] = {
     "openai": "openai-requirements.txt",
     "claude": "claude-requirements.txt",
+    "claude_cli": "claude-requirements.txt",
     "gemini": "gemini-requirements.txt",
     "xai": "xai-requirements.txt",
 }

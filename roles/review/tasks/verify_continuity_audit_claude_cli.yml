@@ -9,6 +9,7 @@
     prompt: "Assess the continuity claim described in your system prompt."
     system_prompt: "{{ _continuity_audit_prompt }}"
     effort: "{{ review_claude_cli_effort }}"
+    tools: []
     setting_sources: "{{ review_claude_cli_setting_sources }}"
     # >= 2: the SDK can decline the structured-output tool call on the
     # first turn and needs a retry turn; at 1 it raises error_max_turns
@@ -21,6 +22,9 @@
     # An API key in the environment silently overrides subscription auth,
     # which defeats the point of agent_family=claude_cli entirely.
     ANTHROPIC_API_KEY: ""
+    # Keep the login's claude.ai connectors (Drive, Docs, ...) out of
+    # the session: a prompt injection in the diff must not reach them.
+    ENABLE_CLAUDEAI_MCP_SERVERS: "false"
   register: _continuity_audit_claude_cli_result
 
 - name: "Claude CLI: normalize the continuity audit result"

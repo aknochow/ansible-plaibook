@@ -27,8 +27,30 @@ def test_unknown_family_is_noop(monkeypatch):
     calls = []
     monkeypatch.setattr("plaibook.provider_sdk.subprocess.run", lambda *a, **k: calls.append(a))
     ensure_provider_sdk(None)
-    ensure_provider_sdk("claude_cli")
+    ensure_provider_sdk("no_such_family")
     assert calls == []
+
+
+def test_claude_cli_installs_the_agent_sdk_from_the_claude_hashed_file(monkeypatch):
+    recorded = []
+    state = {"n": 0}
+
+    def fake_satisfied(_py, mod, dist, _expected):
+        state["n"] += 1
+        assert (mod, dist) == ("claude_agent_sdk", "claude-agent-sdk")
+        return state["n"] > 1
+
+    def fake_run(cmd, **kwargs):
+        recorded.append(list(cmd))
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr("plaibook.provider_sdk._requirement_satisfied", fake_satisfied)
+    monkeypatch.setattr("plaibook.provider_sdk.interpreter_is_externally_managed", lambda *_a: False)
+    monkeypatch.setattr("plaibook.provider_sdk.subprocess.run", fake_run)
+    ensure_provider_sdk("claude_cli", stderr=None)
+    assert len(recorded) == 1
+    assert "--require-hashes" in recorded[0]
+    assert recorded[0][-2:] == ["-r", str(hashed_requirements("claude-requirements.txt"))]
 
 
 def test_skips_pip_when_pin_is_present(monkeypatch):
