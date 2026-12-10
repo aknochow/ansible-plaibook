@@ -82,6 +82,15 @@ def test_pinned_versions_reads_top_level_dists():
     assert "wheel" in backend
 
 
+def test_pinned_versions_evaluates_markers_for_the_given_python():
+    py310 = pinned_versions("gemini-requirements.txt", {"python_version": "3.10", "python_full_version": "3.10.14"})
+    py312 = pinned_versions("gemini-requirements.txt", {"python_version": "3.12", "python_full_version": "3.12.8"})
+    assert py310["google-genai"].startswith("2.")
+    assert py312["google-genai"].startswith("3.")
+    assert "exceptiongroup" in py310
+    assert "exceptiongroup" not in py312
+
+
 def test_lock_digest_changes_when_file_changes():
     from plaibook import pip_hashed
 

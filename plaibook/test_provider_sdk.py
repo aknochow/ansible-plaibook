@@ -23,6 +23,16 @@ def _provider_interpreter_has_pip(monkeypatch):
     monkeypatch.setattr("plaibook.pip_hashed.python_has_pip", lambda _python: True)
 
 
+# Captured before the autouse stub below replaces it.
+_real_interpreter_facts = provider_sdk._interpreter_facts
+
+
+@pytest.fixture(autouse=True)
+def _no_interpreter_probe(monkeypatch):
+    """Most tests count subprocess calls. The facts probe has its own tests."""
+    monkeypatch.setattr("plaibook.provider_sdk._interpreter_facts", lambda _python: {})
+
+
 def test_unknown_family_is_noop(monkeypatch):
     calls = []
     monkeypatch.setattr("plaibook.provider_sdk.subprocess.run", lambda *a, **k: calls.append(a))
@@ -35,7 +45,7 @@ def test_claude_cli_installs_the_agent_sdk_from_the_claude_hashed_file(monkeypat
     recorded = []
     state = {"n": 0}
 
-    def fake_satisfied(_py, mod, dist, _expected):
+    def fake_satisfied(_py, mod, dist, _expected, _env=None):
         state["n"] += 1
         assert (mod, dist) == ("claude_agent_sdk", "claude-agent-sdk")
         return state["n"] > 1
@@ -280,3 +290,118 @@ def test_module_present_sees_a_package_installed_after_the_first_lookup(tmp_path
     package.mkdir()
     (package / "__init__.py").write_text("", encoding="utf-8")
     assert provider_sdk._module_present(sys.executable, name) is True
+
+
+def test_interpreter_facts_describe_this_interpreter():
+    facts = _real_interpreter_facts(sys.executable)
+    assert facts["python_version"] == "%d.%d" % sys.version_info[:2]
+    assert facts["purelib"]
+    assert isinstance(facts["purelib_writable"], bool)
+    assert isinstance(facts["user_site_writable"], bool)
+
+
+def test_interpreter_facts_empty_when_the_probe_cannot_run(tmp_path):
+    assert _real_interpreter_facts(str(tmp_path / "no-python")) == {}
+
+
+def test_gemini_pin_follows_the_target_interpreter(monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        "plaibook.provider_sdk._interpreter_facts",
+        lambda _python: {"python_version": "3.10", "python_full_version": "3.10.14"},
+    )
+
+    def fake_satisfied(_py, _mod, dist, expected, env=None):
+        seen.append((dist, expected, env))
+        return True
+
+    monkeypatch.setattr("plaibook.provider_sdk._requirement_satisfied", fake_satisfied)
+    ensure_provider_sdk("gemini", "/opt/py310/bin/python", stderr=None)
+    assert seen[0][0] == "google-genai"
+    assert seen[0][1].startswith("2.")
+    assert seen[0][2]["python_version"] == "3.10"
+
+
+def test_in_range_check_skips_lines_for_another_python():
+    py310 = {"python_version": "3.10", "python_full_version": "3.10.14"}
+    py312 = {"python_version": "3.12", "python_full_version": "3.12.8"}
+    from plaibook.pip_hashed import pinned_versions
+
+    new = pinned_versions("gemini-requirements.txt", py312)["google-genai"]
+    old = pinned_versions("gemini-requirements.txt", py310)["google-genai"]
+    assert new != old
+    assert provider_sdk._declared_range_allows("google-genai", new, py312)
+    assert not provider_sdk._declared_range_allows("google-genai", new, py310)
+    assert provider_sdk._declared_range_allows("google-genai", old, py310)
+
+
+def test_unwritable_site_packages_fails_before_pip(monkeypatch):
+    monkeypatch.setattr(
+        "plaibook.provider_sdk._interpreter_facts",
+        lambda _python: {
+            "purelib": "/usr/local/lib/python3.12/site-packages",
+            "purelib_writable": False,
+            "user_site_writable": False,
+            "uid": 1000,
+        },
+    )
+    monkeypatch.setattr("plaibook.provider_sdk._requirement_satisfied", lambda *_a: False)
+    monkeypatch.setattr("plaibook.provider_sdk.interpreter_is_externally_managed", lambda *_a: False)
+    monkeypatch.setattr(
+        "plaibook.provider_sdk.subprocess.run",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("pip must not run")),
+    )
+    with pytest.raises(ProviderSdkError) as exc:
+        ensure_provider_sdk("openai", "/usr/bin/python3", stderr=None)
+    message = str(exc.value)
+    assert "\n" not in message
+    assert "uid 1000 cannot write to /usr/local/lib/python3.12/site-packages" in message
+    assert "review_runtime_from_image=true" in message
+
+
+def test_writable_user_site_still_runs_pip(monkeypatch):
+    recorded = []
+    state = {"n": 0}
+
+    def fake_satisfied(*_a):
+        state["n"] += 1
+        return state["n"] > 1
+
+    monkeypatch.setattr(
+        "plaibook.provider_sdk._interpreter_facts",
+        lambda _python: {"purelib_writable": False, "user_site_writable": True, "uid": 1000},
+    )
+    monkeypatch.setattr("plaibook.provider_sdk._requirement_satisfied", fake_satisfied)
+    monkeypatch.setattr("plaibook.provider_sdk.interpreter_is_externally_managed", lambda *_a: False)
+    monkeypatch.setattr(
+        "plaibook.provider_sdk.subprocess.run",
+        lambda cmd, **k: recorded.append(cmd) or SimpleNamespace(returncode=0, stdout="", stderr=""),
+    )
+    ensure_provider_sdk("openai", "/usr/bin/python3", stderr=None)
+    assert len(recorded) == 1
+
+
+def test_pip_success_without_change_names_the_cause(monkeypatch):
+    monkeypatch.setattr(
+        "plaibook.provider_sdk._interpreter_facts",
+        lambda _python: {
+            "purelib": "/usr/local/lib/python3.12/site-packages",
+            "purelib_writable": False,
+            "user_site_writable": True,
+            "uid": 1000,
+        },
+    )
+    monkeypatch.setattr("plaibook.provider_sdk._module_present", lambda *_a: True)
+    monkeypatch.setattr("plaibook.provider_sdk._dist_version", lambda _py, dist: "0.28.1")
+    monkeypatch.setattr("plaibook.provider_sdk.interpreter_is_externally_managed", lambda *_a: False)
+    monkeypatch.setattr(
+        "plaibook.provider_sdk.subprocess.run",
+        lambda *a, **k: SimpleNamespace(returncode=0, stdout="", stderr=""),
+    )
+    with pytest.raises(ProviderSdkError) as exc:
+        ensure_provider_sdk("openai", "/usr/bin/python3", stderr=None)
+    message = str(exc.value)
+    assert "\n" not in message
+    assert "still has openai 0.28.1" in message
+    assert "uid 1000 cannot write to /usr/local/lib/python3.12/site-packages" in message
+    assert "review_runtime_from_image=true" in message

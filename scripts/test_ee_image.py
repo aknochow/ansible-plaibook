@@ -97,6 +97,13 @@ def test_execution_environment_builds_from_the_pin_file():
     assert "sha256sum -c -" in text
 
 
+def test_image_marks_itself_for_review_yml():
+    """review.yml defaults review_runtime_from_image from PLAIBOOK_EE."""
+    final = _load(EE)["additional_build_steps"]["append_final"]
+    assert "ENV PLAIBOOK_EE=1" in final
+    assert "lookup('ansible.builtin.env', 'PLAIBOOK_EE')" in (ROOT / "review.yml").read_text(encoding="utf-8")
+
+
 def test_readme_points_at_the_published_image():
     text = README.read_text(encoding="utf-8")
     section = _section(text, "## Running it in AAP")

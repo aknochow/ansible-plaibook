@@ -59,7 +59,10 @@ provider collection, and a provider collection does not import OpenShell.
    `execution-environment-requirements.in`. That file is not
    `plaibook/hashed`. Rebuild it with the `uv pip compile` command in
    its header when a pin changes. An image pin has to satisfy the
-   collection range at the SHA in rule 1.
+   collection range at the SHA in rule 1. The provider SDK pins in
+   the image and in `plaibook/hashed` are the same version:
+   `scripts/test_sdk_pins_match_image.py` fails when they differ, so a
+   bump to one moves the other in the same pull request.
 5. OpenShell is three pins. The Python SDK, the gateway installer, and
    the sandbox image move separately. Matching the SDK to the gateway's
    major version is required. Copying one version number onto the
@@ -98,16 +101,18 @@ head start.
 
 | Id | Package | Collection range | Plaibook range | Hashed install | Hashed file |
 |---|---|---|---|---|---|
-| `sdk.anthropic` | anthropic | `anthropic[vertex]>=0.84.0` | same floor, via the collection | `anthropic==1.11.0` | `plaibook/hashed/claude-requirements.txt` |
-| `sdk.claude-agent` | claude-agent-sdk | `claude-agent-sdk>=0.2.144` | same floor, via the collection | `claude-agent-sdk==0.2.163` | `plaibook/hashed/claude-requirements.txt` |
-| `sdk.gemini` | google-genai | `google-genai>=1.0.0` | same floor, via the collection | `google-genai==2.27.0` | `plaibook/hashed/gemini-requirements.txt` |
-| `sdk.openai` | openai | `openai>=1.58.0` | same floor, via the collection | `openai==3.29.0` | `plaibook/hashed/openai-requirements.txt` |
+| `sdk.anthropic` | anthropic | `anthropic[vertex]>=0.84.0` | same floor, via the collection | `anthropic==2.14.0` | `plaibook/hashed/claude-requirements.txt` |
+| `sdk.claude-agent` | claude-agent-sdk | `claude-agent-sdk>=0.2.144` | same floor, via the collection | `claude-agent-sdk==0.2.189` | `plaibook/hashed/claude-requirements.txt` |
+| `sdk.gemini` | google-genai | `google-genai>=1.0.0` | same floor, via the collection | `google-genai==3.6.1` on Python 3.11+, `google-genai==2.27.0` on 3.10 | `plaibook/hashed/gemini-requirements.txt` |
+| `sdk.openai` | openai | `openai>=1.58.0` | same floor, via the collection | `openai==3.60.0` | `plaibook/hashed/openai-requirements.txt` |
 | `sdk.openshell` | openshell | `openshell>=0.1.3,<0.2` | `openshell>=0.1.3,<0.2` in `pyproject.toml` and `plaibook/openshell_sdk.py` | `openshell==0.1.11` | `plaibook/hashed/openshell-requirements.txt` |
 
 Direct inputs for the hashed files are `plaibook/hashed/*.in`.
 `scripts/compile-hashed-sdks.sh` writes the `*-requirements.txt`
 files. `uv.lock` pins the same OpenShell version for
-the plaibook package itself.
+the plaibook package itself. google-genai 3.x requires Python 3.11, so
+`gemini.in` keeps 2.27.0 behind a `python_version < "3.11"` marker and
+the gemini file is compiled with `--universal`.
 
 ## OpenShell is three pins
 
@@ -131,15 +136,18 @@ hashed install and the collection range at `collection.openshell`.
 `execution-environment.yml` installs
 `execution-environment-requirements.txt`. These are the direct pins in
 `execution-environment-requirements.in`, next to the runtime hashed
-install. They are allowed to differ. A watcher should treat a
-difference as a bump to decide, not as the same pin.
+install. They have to match for the image's Python (3.12).
+`ensure_provider_sdk` replaces any other version with the hashed pin,
+and in the image that install runs as a non-root uid against
+root-owned site-packages. `scripts/test_sdk_pins_match_image.py`
+compares the two files and `uv.lock`.
 
 | Package | Image pin | Runtime hashed install |
 |---|---|---|
-| anthropic | `anthropic[vertex]==2.14.0` | `anthropic==1.11.0` |
-| claude-agent-sdk | `claude-agent-sdk==0.2.189` | `claude-agent-sdk==0.2.163` |
-| google-genai | `google-genai==3.6.1` | `google-genai==2.27.0` |
-| openai | `openai==3.60.0` | `openai==3.29.0` |
+| anthropic | `anthropic[vertex]==2.14.0` | `anthropic==2.14.0` |
+| claude-agent-sdk | `claude-agent-sdk==0.2.189` | `claude-agent-sdk==0.2.189` |
+| google-genai | `google-genai==3.6.1` | `google-genai==3.6.1` (2.27.0 on Python 3.10) |
+| openai | `openai==3.60.0` | `openai==3.60.0` |
 | xai-sdk | `xai-sdk==1.21.0` | `xai-sdk==1.21.0` |
 | openshell | `openshell==0.1.11` | `openshell==0.1.11` |
 
@@ -186,4 +194,4 @@ A dependency watcher should open a bump when any of these is true:
 - An ansible-collections SHA no longer matches the release named in its comment.
 - The OpenShell Python SDK and `openshell.gateway` are on different major versions.
 - `review.caller` moved without `review.checkout`, or the caller is `@main`.
-- An image pin in `execution-environment-requirements.in` does not satisfy the collection range, or it differs from the runtime hashed install for the same package and nobody has decided which one moves.
+- An image pin in `execution-environment-requirements.in` does not satisfy the collection range. A difference from the runtime hashed install already fails `scripts/test_sdk_pins_match_image.py`.

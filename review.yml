@@ -64,8 +64,11 @@
     # use_sandbox=true) if you want it anyway.
     use_sandbox: "{{ review_type != 'commit' }}"
     # true when the execution environment supplies collections and provider
-    # SDKs (`plai review --ee`). Nothing is installed at run time.
-    review_runtime_from_image: false
+    # SDKs. Nothing is installed at run time. The plaibook image sets
+    # PLAIBOOK_EE=1, so AAP and ansible-navigator runs in it need no flag;
+    # `plai review --ee` also passes true. -e review_runtime_from_image=...
+    # still wins.
+    review_runtime_from_image: "{{ lookup('ansible.builtin.env', 'PLAIBOOK_EE') | default('', true) | bool }}"
     # Fallback when the openshell CLI has no gateway config on this machine.
     # A configured gateway (default name: openshell) replaces this with
     # gateway_endpoint from ~/.config/openshell/gateways/<name>/metadata.json.

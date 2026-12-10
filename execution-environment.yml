@@ -81,6 +81,10 @@ additional_build_steps:
     - ENV PIP_OPTS="--require-hashes"
   append_final:
     - LABEL org.opencontainers.image.source="https://github.com/aknochow/ansible-plaibook"
+    # review.yml defaults review_runtime_from_image from this, so an AAP or
+    # ansible-navigator run uses the image's collections and provider SDKs
+    # instead of installing over them as uid 1000.
+    - ENV PLAIBOOK_EE=1
     # gh 2.103.3 from source. The release RPM embeds golang.org/x/net
     # v0.60.0 (CVE-2026-78661, fixed in v0.62.0), and gh trunk is still
     # below the fix. The Go archive is checked by SHA-256, the clone by the

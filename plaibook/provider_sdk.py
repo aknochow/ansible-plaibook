@@ -15,13 +15,14 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
+import json
 import os
 import shutil
 import subprocess
 import sys
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator, TextIO
+from typing import Iterator, Mapping, TextIO
 
 from packaging.requirements import Requirement
 
@@ -54,6 +55,15 @@ _FAMILY_IN: dict[str, str] = {
     "gemini": "gemini.in",
     "xai": "xai.in",
 }
+
+
+# One line for every way the install cannot change what the interpreter
+# imports. The usual cause is an execution environment: the image's
+# site-packages belong to root and the job runs as another uid.
+RUNTIME_FROM_IMAGE_HINT = (
+    "If this runs in the plaibook execution environment, the image already has the SDK: "
+    "set review_runtime_from_image=true."
+)
 
 
 class ProviderSdkError(RuntimeError):
@@ -122,17 +132,19 @@ def _ensure_provider_sdk_locked(
     *,
     stderr: TextIO | None,
 ) -> None:
+    exe = python or sys.executable
+    facts = _interpreter_facts(exe)
+    env = _marker_environment(facts)
     try:
-        pins = pinned_versions(hashed_file)
+        pins = pinned_versions(hashed_file, env)
     except OSError as exc:
         raise ProviderSdkError(f"cannot read hashed provider requirements: {exc}") from exc
-    exe = python or sys.executable
     missing: list[tuple[str, str, str]] = []
     for mod, dist in requirements:
         expected = pins.get(_normalize_dist(dist))
         if expected is None:
             raise ProviderSdkError(f"{hashed_file} has no pin for {dist}")
-        if not _requirement_satisfied(exe, mod, dist, expected):
+        if not _requirement_satisfied(exe, mod, dist, expected, env):
             missing.append((mod, dist, expected))
     if not missing:
         return
@@ -141,6 +153,11 @@ def _ensure_provider_sdk_locked(
         raise ProviderSdkError(
             f"{label} is not installed for {exe}. "
             "Reinstall plaibook with pipx (or into a virtualenv) so the SDK is part of the install."
+        )
+    if _cannot_write(facts):
+        raise ProviderSdkError(
+            f"{label} is not installed for {exe}, and uid {facts.get('uid')} cannot write to "
+            f"{facts.get('purelib')} or a user site-packages. {RUNTIME_FROM_IMAGE_HINT}"
         )
     out = stderr if stderr is not None else sys.stderr
     out.write(f"Installing {key} provider SDK ({label}) for {exe}…\n")
@@ -158,22 +175,85 @@ def _ensure_provider_sdk_locked(
             detail = detail[-2000:]
         raise ProviderSdkError(f"pip install --require-hashes -r {hashed_file} failed: {detail}")
     still = [
-        dist
+        (dist, ver)
         for _mod, dist, ver in missing
-        if not _requirement_satisfied(exe, _mod, dist, ver)
+        if not _requirement_satisfied(exe, _mod, dist, ver, env)
     ]
     if still:
+        found = ", ".join(f"{dist} {_dist_version(exe, dist) or 'not importable'} (pin {ver})" for dist, ver in still)
+        if facts.get("purelib_writable") is False:
+            cause = f"uid {facts.get('uid')} cannot write to {facts.get('purelib')}, so pip did not replace it"
+        else:
+            cause = "pip did not change what this interpreter imports"
         raise ProviderSdkError(
-            f"pip install finished but {exe} still cannot import {', '.join(still)} at the hashed pin."
+            f"pip install finished but {exe} still has {found}: {cause}. {RUNTIME_FROM_IMAGE_HINT}"
         )
+
+
+# Runs in the target interpreter, which may not have packaging installed.
+_FACTS_PROBE = """
+import json, os, platform, site, sys, sysconfig
+
+def writable(path):
+    while path and not os.path.exists(path):
+        parent = os.path.dirname(path)
+        if parent == path:
+            break
+        path = parent
+    return bool(path) and os.access(path, os.W_OK)
+
+purelib = sysconfig.get_paths()["purelib"]
+user_site = site.getusersitepackages() if site.ENABLE_USER_SITE else ""
+print(json.dumps({
+    "python_version": "%d.%d" % sys.version_info[:2],
+    "python_full_version": platform.python_version(),
+    "purelib": purelib,
+    "purelib_writable": writable(purelib),
+    "user_site_writable": bool(user_site) and writable(user_site),
+    "uid": os.getuid(),
+}))
+"""
+
+
+def _interpreter_facts(python: str) -> dict:
+    """Version and site-packages facts for the interpreter pip will install into.
+
+    Empty when the probe cannot run. Callers then use this interpreter's
+    marker values and skip the writability check.
+    """
+    try:
+        completed = _run([python, "-c", _FACTS_PROBE], timeout=60)
+        if completed.returncode != 0:
+            return {}
+        text = completed.stdout
+        lines = text.strip().splitlines()
+        facts = json.loads(lines[-1]) if lines else {}
+    except (ProviderSdkError, ValueError, OSError):
+        return {}
+    return facts if isinstance(facts, dict) else {}
+
+
+def _marker_environment(facts: Mapping[str, object]) -> dict[str, str] | None:
+    keys = ("python_version", "python_full_version")
+    if not all(isinstance(facts.get(k), str) for k in keys):
+        return None
+    return {k: str(facts[k]) for k in keys}
+
+
+def _cannot_write(facts: Mapping[str, object]) -> bool:
+    """True only when the probe saw neither site-packages nor a user site as writable."""
+    return facts.get("purelib_writable") is False and facts.get("user_site_writable") is False
 
 
 def _normalize_dist(name: str) -> str:
     return name.replace("_", "-").lower()
 
 
-def _declared_range_allows(dist_name: str, installed: str) -> bool:
-    """True when the installed version is inside the family ``*.in`` range."""
+def _declared_range_allows(dist_name: str, installed: str, env: Mapping[str, str] | None = None) -> bool:
+    """True when the installed version is inside the family ``*.in`` range.
+
+    A line whose environment marker does not hold for ``env`` is skipped.
+    """
     want = _normalize_dist(dist_name)
     for filename in _FAMILY_IN.values():
         path = HASHED_DIR / filename
@@ -188,13 +268,21 @@ def _declared_range_allows(dist_name: str, installed: str) -> bool:
             req = Requirement(line)
             if _normalize_dist(req.name) != want:
                 continue
+            if req.marker is not None and not req.marker.evaluate(dict(env) if env else None):
+                continue
             if not req.specifier:
                 return True
             return req.specifier.contains(installed, prereleases=True)
     return False
 
 
-def _requirement_satisfied(python: str, import_name: str, dist_name: str, expected: str | None) -> bool:
+def _requirement_satisfied(
+    python: str,
+    import_name: str,
+    dist_name: str,
+    expected: str | None,
+    env: Mapping[str, str] | None = None,
+) -> bool:
     if not expected:
         return False
     if not _module_present(python, import_name):
@@ -204,7 +292,7 @@ def _requirement_satisfied(python: str, import_name: str, dist_name: str, expect
         return False
     if installed == expected:
         return True
-    return _declared_range_allows(dist_name, installed)
+    return _declared_range_allows(dist_name, installed, env)
 
 
 def _module_present(python: str, name: str) -> bool:
