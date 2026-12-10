@@ -10,7 +10,10 @@ tolerates it. See compute_pipeline_cost.py's own module docstring.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
+import yaml
 from compute_pipeline_cost import (
     ActionModule,
     MissingModelError,
@@ -179,6 +182,38 @@ def test_xai_tick_cost_replaces_the_rate_table():
     result = compute_pipeline_cost(calls, PRICING_TABLE)
     assert result["call_costs"] == [0.385]
     assert result["unpriced_models"] == []
+
+
+def test_observed_cost_replaces_the_rate_table_and_prices_an_unknown_model():
+    calls = [
+        {"model": "claude-opus-5-5", "usage": dict(_EMPTY_USAGE, input_tokens=1_000_000), "observed_cost_usd": 0.29},
+        {"model": "claude-made-up-9", "usage": dict(_EMPTY_USAGE), "observed_cost_usd": "0.05"},
+    ]
+    result = compute_pipeline_cost(calls, {"claude-opus-5-5": {"input_per_million": 4.0}})
+    assert result["call_costs"] == [0.29, 0.05]
+    assert result["unpriced_models"] == []
+
+
+def test_a_missing_or_bad_observed_cost_falls_back_to_the_rate_table():
+    table = {"claude-opus-5-5": {"input_per_million": 4.0}}
+    for bad in (None, "", "None", "nan", "inf", -1, True):
+        calls = [{"model": "claude-opus-5-5", "usage": dict(_EMPTY_USAGE, input_tokens=1_000_000), "observed_cost_usd": bad}]
+        result = compute_pipeline_cost(calls, table)
+        assert result["call_costs"] == [4.0], bad
+    calls = [{"model": "claude-made-up-9", "usage": dict(_EMPTY_USAGE), "observed_cost_usd": None}]
+    assert compute_pipeline_cost(calls, table)["unpriced_models"] == ["claude-made-up-9"]
+
+
+def test_the_role_prices_the_claude_5_models_from_the_published_table():
+    defaults = Path(__file__).resolve().parent.parent / "roles" / "review" / "defaults" / "main.yml"
+    pricing = yaml.safe_load(defaults.read_text(encoding="utf-8"))["agent_pricing"]
+    assert pricing["claude-opus-5-5"] == {
+        "input_per_million": 4.0,
+        "output_per_million": 20.0,
+        "cache_write_per_million": 5.0,
+        "cache_read_per_million": 0.2,
+    }
+    assert "claude-haiku-5-5" not in pricing
 
 
 # --- ActionModule wiring smoke test (see filter_self_refuted_findings's

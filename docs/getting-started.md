@@ -242,9 +242,19 @@ Every run writes one predictable file, overwritten each run:
   },
   "total_input_tokens": 12345,
   "total_output_tokens": 6789,
+  "total_cache_write_tokens": 0,
+  "total_cache_read_tokens": 0,
+  "cost_basis": "api",
+  "unpriced_models": [],
   "agents_dispatched": 3
 }
 ```
+
+`cost_basis` is `api_equivalent` for `agent_family=claude_cli`. The
+figure is what the calls would cost on the API, as the Agent SDK
+reports it; the Claude subscription is not billed per call. The footer
+says so. `unpriced_models` lists any model with no price on file; its
+calls add nothing to `cost_usd`, and the footer names them.
 
 If more than one session might be reviewing at the same time, don't
 trust this shared path. `plai review --json` already prints the

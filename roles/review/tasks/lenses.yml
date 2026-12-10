@@ -272,9 +272,11 @@
     pipeline_agent_calls: >-
       {{ pipeline_agent_calls + [
            {'target': review_org_repo + '#' + review_number, 'lens': 'security',
-            'model': security_result.resolved_model, 'usage': security_result.usage_normalized},
+            'model': security_result.resolved_model, 'usage': security_result.usage_normalized,
+            'observed_cost_usd': security_result.observed_cost_usd | default(none)},
            {'target': review_org_repo + '#' + review_number, 'lens': 'review',
-            'model': review_result.resolved_model, 'usage': review_result.usage_normalized},
+            'model': review_result.resolved_model, 'usage': review_result.usage_normalized,
+            'observed_cost_usd': review_result.observed_cost_usd | default(none)},
          ] }}
 
 # Make pricing table available for pipeline-wide summary (survives role scope).
