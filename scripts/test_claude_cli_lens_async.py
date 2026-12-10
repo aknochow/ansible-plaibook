@@ -48,7 +48,13 @@ def test_job_files_are_removed_even_when_a_dispatch_or_the_wait_fails():
     # Both dispatches sit in the block, so a failed Review dispatch still
     # reaches the cleanup for a Security job that already started.
     assert sum("aknochow.claude.agent" in t for t in block["block"]) == 2
-    cleanup = block["always"][0]
+    settle, cleanup = block["always"]
+    # A running job writes its file when it ends, so the cleanup waits for it.
+    assert "mode" not in settle["ansible.builtin.async_status"]
+    assert settle["loop"] == ["{{ _claude_cli_security_job }}", "{{ _claude_cli_review_job }}"]
+    assert settle["when"] == "item.ansible_job_id is defined"
+    assert settle["failed_when"] is False
+    assert int(_render(settle["retries"], review_claude_cli_lens_async_seconds="960")) * settle["delay"] >= 960
     assert cleanup["ansible.builtin.async_status"]["mode"] == "cleanup"
     assert cleanup["loop"] == ["{{ _claude_cli_security_job }}", "{{ _claude_cli_review_job }}"]
     assert cleanup["when"] == "item.ansible_job_id is defined"

@@ -183,9 +183,27 @@
   # Each started job's result file under ~/.ansible_async holds the
   # module's arguments (the prompts, with the diff) and its findings. The
   # results are registered by the wait, so the files are not needed. This
-  # runs when the Review dispatch or the wait fails too; failed_when: false
-  # because cleanup fails on a job whose file is already gone.
+  # runs when the Review dispatch or the wait fails too. A job that is
+  # still running writes its file when it ends, so removing it early would
+  # not stick: wait for each started job first. After a normal wait both
+  # have finished and this is one status check each. failed_when: false
+  # because status and cleanup fail on a job whose file is already gone.
   always:
+    - name: "Claude CLI: let any started lens job finish"
+      when: item.ansible_job_id is defined
+      ansible.builtin.async_status:
+        jid: "{{ item.ansible_job_id }}"
+      loop:
+        - "{{ _claude_cli_security_job }}"
+        - "{{ _claude_cli_review_job }}"
+      loop_control:
+        label: "{{ item.ansible_job_id | default('not started') }}"
+      register: _claude_cli_lens_jobs_done
+      until: _claude_cli_lens_jobs_done.finished | default(true)
+      retries: "{{ ((review_claude_cli_lens_async_seconds | int) / 5) | round(0, 'ceil') | int }}"
+      delay: 5
+      failed_when: false
+
     - name: "Claude CLI: remove the lens job files"
       when: item.ansible_job_id is defined
       ansible.builtin.async_status:
