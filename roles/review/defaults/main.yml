@@ -738,6 +738,9 @@ agent_pricing: &agent_pricing
     cache_read_per_million: 0.10
   # Claude 5 rates from https://platform.claude.com/docs/en/about-claude/pricing,
   # read 2026-12-10. cache_write is the 5-minute rate, like the rows above.
+  # cache_read is the page's own figure, not 0.1x input: its footnotes put
+  # cache hits on Opus 5.5 and Sonnet 5.5 at 0.05x input and on Fable 5.2
+  # at 0.025x.
   # These models have no long-context surcharge. Claude Haiku 5.5 is left
   # out: its price rises fivefold for a prompt over 100,000 tokens, which
   # this table cannot model. A claude_cli call reports the SDK's own cost,

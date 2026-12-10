@@ -114,8 +114,9 @@ def _observed_cost(call: dict) -> float | None:
 
     claude_cli calls carry observed_cost_usd, the Agent SDK's own
     total_cost_usd. On a subscription it is what the call would cost on
-    the API, not a bill. A missing, empty or non-numeric value is None,
-    so the call falls back to the rate table.
+    the API, not a bill. A missing, empty, non-numeric or zero value is
+    None, so the call falls back to the rate table: zero means no data,
+    as it does for cost_in_usd_ticks, and must not hide an unpriced model.
     """
     value = call.get("observed_cost_usd")
     if value is None or value == "" or isinstance(value, bool):
@@ -124,7 +125,7 @@ def _observed_cost(call: dict) -> float | None:
         cost = float(value)
     except (TypeError, ValueError):
         return None
-    return cost if math.isfinite(cost) and cost >= 0 else None
+    return cost if math.isfinite(cost) and cost > 0 else None
 
 
 def compute_pipeline_cost(pipeline_agent_calls: list[dict], pipeline_pricing_table: dict) -> dict:

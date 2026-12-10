@@ -196,7 +196,7 @@ def test_observed_cost_replaces_the_rate_table_and_prices_an_unknown_model():
 
 def test_a_missing_or_bad_observed_cost_falls_back_to_the_rate_table():
     table = {"claude-opus-5-5": {"input_per_million": 4.0}}
-    for bad in (None, "", "None", "nan", "inf", -1, True):
+    for bad in (None, "", "None", "nan", "inf", -1, 0, 0.0, True):
         calls = [{"model": "claude-opus-5-5", "usage": dict(_EMPTY_USAGE, input_tokens=1_000_000), "observed_cost_usd": bad}]
         result = compute_pipeline_cost(calls, table)
         assert result["call_costs"] == [4.0], bad
