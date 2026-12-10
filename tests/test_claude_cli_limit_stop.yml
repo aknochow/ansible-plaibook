@@ -30,7 +30,8 @@
             that:
               - "'usage limit reached during the Security lens call' in ansible_failed_result.msg"
               - "'five_hour' in ansible_failed_result.msg"
-              - "'resets at 20' in ansible_failed_result.msg"
+              # The local date and time; the hour depends on the runner's timezone.
+              - "ansible_failed_result.msg is search('resets at [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}')"
               - "'No other provider was called' in ansible_failed_result.msg"
 
     - name: A limit with no rate-limit event says the reset time is unknown
