@@ -23,28 +23,40 @@ def test_async_limit_covers_the_module_timeout():
     assert _render(expr, review_claude_cli_timeout=1800.0) == "1860"
 
 
+def _lens_block(tasks: list) -> dict:
+    return next(t for t in tasks if "block" in t and "always" in t)
+
+
 def test_both_lenses_are_async_jobs_and_both_are_waited_on():
-    tasks = _tasks("dispatch_lens_claude_cli.yml")
-    jobs = [t for t in tasks if "aknochow.claude.agent" in t]
+    block = _lens_block(_tasks("dispatch_lens_claude_cli.yml"))["block"]
+    jobs = [t for t in block if "aknochow.claude.agent" in t]
     assert len(jobs) == 2
     assert all(t.get("poll") == 0 for t in jobs)
     assert {t["async"] for t in jobs} == {"{{ review_claude_cli_lens_async_seconds }}"}
     assert [t["register"] for t in jobs] == ["_claude_cli_security_job", "_claude_cli_review_job"]
 
-    block = next(t for t in tasks if "block" in t and "always" in t)
-    wait = next(t for t in block["block"] if "ansible.builtin.async_status" in t)
+    wait = next(t for t in block if "ansible.builtin.async_status" in t)
     assert wait["loop"] == ["{{ _claude_cli_security_job }}", "{{ _claude_cli_review_job }}"]
     assert wait["failed_when"] is False
     retries = _render(wait["retries"], review_claude_cli_lens_async_seconds="960")
     assert int(retries) * wait["delay"] >= 960
 
 
-def test_job_files_are_removed_even_when_the_wait_fails():
+def test_job_files_are_removed_even_when_a_dispatch_or_the_wait_fails():
     tasks = _tasks("dispatch_lens_claude_cli.yml")
-    block = next(t for t in tasks if "block" in t and "always" in t)
-    cleanup = block["always"][0]["ansible.builtin.async_status"]
-    assert cleanup["mode"] == "cleanup"
-    assert block["always"][0]["loop"] == ["{{ _claude_cli_security_job }}", "{{ _claude_cli_review_job }}"]
+    block = _lens_block(tasks)
+    # Both dispatches sit in the block, so a failed Review dispatch still
+    # reaches the cleanup for a Security job that already started.
+    assert sum("aknochow.claude.agent" in t for t in block["block"]) == 2
+    cleanup = block["always"][0]
+    assert cleanup["ansible.builtin.async_status"]["mode"] == "cleanup"
+    assert cleanup["loop"] == ["{{ _claude_cli_security_job }}", "{{ _claude_cli_review_job }}"]
+    assert cleanup["when"] == "item.ansible_job_id is defined"
+    assert cleanup["failed_when"] is False
+    # The job facts are cleared first, so a job id from an earlier target
+    # is never cleaned up again.
+    reset = tasks[tasks.index(block) - 1]["ansible.builtin.set_fact"]
+    assert reset == {"_claude_cli_security_job": {}, "_claude_cli_review_job": {}}
 
 
 def test_limits_are_checked_before_any_failure_is_re_raised():

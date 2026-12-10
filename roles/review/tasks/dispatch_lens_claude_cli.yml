@@ -80,86 +80,93 @@
 # confirmed live -- which would defeat the entire reason to use this
 # dispatch path over dispatch_lens_claude.yml.
 
-- name: "Claude CLI: show the Security agent's request configuration"
-  ansible.builtin.debug:
-    msg: "{{ [
-      'model: ' + (review_claude_cli_model if review_claude_cli_model is string else '(CLI default)'),
-      'effort: ' + review_claude_cli_effort,
-      'max_turns: ' + (review_claude_cli_max_turns | string),
-      'setting_sources: ' + (review_claude_cli_setting_sources | string),
-      'cwd: ' + review_repo_path,
-      'output_format: json_schema (security_findings_schema)',
-      '',
-      '--- system prompt ---',
-      ] + security_system_prompt.split('\n') }}"
+# Set before the block, so the cleanup in always never sees a job id
+# from an earlier target.
+- name: "Claude CLI: no lens jobs started yet"
+  ansible.builtin.set_fact:
+    _claude_cli_security_job: {}
+    _claude_cli_review_job: {}
 
-- name: "Claude CLI: dispatch the Security agent"
-  aknochow.claude.agent:
-    prompt: "Review this diff per your instructions."
-    system_prompt: "{{ security_system_prompt }}"
-    model: "{{ review_claude_cli_model }}"
-    effort: "{{ review_claude_cli_effort }}"
-    tools: []
-    output_format:
-      type: json_schema
-      schema: "{{ security_findings_schema }}"
-    max_turns: "{{ review_claude_cli_max_turns }}"
-    timeout: "{{ review_claude_cli_timeout }}"
-    setting_sources: "{{ review_claude_cli_setting_sources }}"
-    cwd: "{{ review_repo_path }}"
-  environment:
-    ANTHROPIC_API_KEY: ""
-    # Keep the login's claude.ai connectors (Drive, Docs, ...) out of
-    # the session: a prompt injection in the diff must not reach them.
-    ENABLE_CLAUDEAI_MCP_SERVERS: "false"
-  async: "{{ review_claude_cli_lens_async_seconds }}"
-  poll: 0
-  register: _claude_cli_security_job
-
-- name: "Claude CLI: show the Review agent's request configuration"
-  ansible.builtin.debug:
-    msg: "{{ [
-      'model: ' + (review_claude_cli_model if review_claude_cli_model is string else '(CLI default)'),
-      'effort: ' + review_claude_cli_effort,
-      'max_turns: ' + (review_claude_cli_max_turns | string),
-      'setting_sources: ' + (review_claude_cli_setting_sources | string),
-      'cwd: ' + review_repo_path,
-      'output_format: json_schema (review_findings_schema)',
-      '',
-      '--- system prompt ---',
-      ] + review_system_prompt.split('\n') }}"
-
-- name: "Claude CLI: dispatch the Review agent"
-  aknochow.claude.agent:
-    prompt: "Review this diff per your instructions."
-    system_prompt: "{{ review_system_prompt }}"
-    model: "{{ review_claude_cli_model }}"
-    effort: "{{ review_claude_cli_effort }}"
-    tools: []
-    output_format:
-      type: json_schema
-      schema: "{{ review_findings_schema }}"
-    max_turns: "{{ review_claude_cli_max_turns }}"
-    timeout: "{{ review_claude_cli_timeout }}"
-    setting_sources: "{{ review_claude_cli_setting_sources }}"
-    cwd: "{{ review_repo_path }}"
-  environment:
-    ANTHROPIC_API_KEY: ""
-    # Keep the login's claude.ai connectors (Drive, Docs, ...) out of
-    # the session: a prompt injection in the diff must not reach them.
-    ENABLE_CLAUDEAI_MCP_SERVERS: "false"
-  async: "{{ review_claude_cli_lens_async_seconds }}"
-  poll: 0
-  register: _claude_cli_review_job
-
-# Both lenses run at once, as the other families' lenses do; each is its
-# own SDK process on the same login (checked live). failed_when: false
-# keeps one failed lens from ending the wait and losing its finished
-# sibling. It also rewrites failed, so claude_cli_lens_jobs_check.yml
-# reads msg and structured instead. until still fails the task when a
-# job outlives review_claude_cli_lens_async_seconds.
-- name: "Claude CLI: wait for both lenses, then remove their job files"
+- name: "Claude CLI: run both lenses, then remove their job files"
   block:
+    - name: "Claude CLI: show the Security agent's request configuration"
+      ansible.builtin.debug:
+        msg: "{{ [
+          'model: ' + (review_claude_cli_model if review_claude_cli_model is string else '(CLI default)'),
+          'effort: ' + review_claude_cli_effort,
+          'max_turns: ' + (review_claude_cli_max_turns | string),
+          'setting_sources: ' + (review_claude_cli_setting_sources | string),
+          'cwd: ' + review_repo_path,
+          'output_format: json_schema (security_findings_schema)',
+          '',
+          '--- system prompt ---',
+          ] + security_system_prompt.split('\n') }}"
+
+    - name: "Claude CLI: dispatch the Security agent"
+      aknochow.claude.agent:
+        prompt: "Review this diff per your instructions."
+        system_prompt: "{{ security_system_prompt }}"
+        model: "{{ review_claude_cli_model }}"
+        effort: "{{ review_claude_cli_effort }}"
+        tools: []
+        output_format:
+          type: json_schema
+          schema: "{{ security_findings_schema }}"
+        max_turns: "{{ review_claude_cli_max_turns }}"
+        timeout: "{{ review_claude_cli_timeout }}"
+        setting_sources: "{{ review_claude_cli_setting_sources }}"
+        cwd: "{{ review_repo_path }}"
+      environment:
+        ANTHROPIC_API_KEY: ""
+        # Keep the login's claude.ai connectors (Drive, Docs, ...) out of
+        # the session: a prompt injection in the diff must not reach them.
+        ENABLE_CLAUDEAI_MCP_SERVERS: "false"
+      async: "{{ review_claude_cli_lens_async_seconds }}"
+      poll: 0
+      register: _claude_cli_security_job
+
+    - name: "Claude CLI: show the Review agent's request configuration"
+      ansible.builtin.debug:
+        msg: "{{ [
+          'model: ' + (review_claude_cli_model if review_claude_cli_model is string else '(CLI default)'),
+          'effort: ' + review_claude_cli_effort,
+          'max_turns: ' + (review_claude_cli_max_turns | string),
+          'setting_sources: ' + (review_claude_cli_setting_sources | string),
+          'cwd: ' + review_repo_path,
+          'output_format: json_schema (review_findings_schema)',
+          '',
+          '--- system prompt ---',
+          ] + review_system_prompt.split('\n') }}"
+
+    - name: "Claude CLI: dispatch the Review agent"
+      aknochow.claude.agent:
+        prompt: "Review this diff per your instructions."
+        system_prompt: "{{ review_system_prompt }}"
+        model: "{{ review_claude_cli_model }}"
+        effort: "{{ review_claude_cli_effort }}"
+        tools: []
+        output_format:
+          type: json_schema
+          schema: "{{ review_findings_schema }}"
+        max_turns: "{{ review_claude_cli_max_turns }}"
+        timeout: "{{ review_claude_cli_timeout }}"
+        setting_sources: "{{ review_claude_cli_setting_sources }}"
+        cwd: "{{ review_repo_path }}"
+      environment:
+        ANTHROPIC_API_KEY: ""
+        # Keep the login's claude.ai connectors (Drive, Docs, ...) out of
+        # the session: a prompt injection in the diff must not reach them.
+        ENABLE_CLAUDEAI_MCP_SERVERS: "false"
+      async: "{{ review_claude_cli_lens_async_seconds }}"
+      poll: 0
+      register: _claude_cli_review_job
+
+    # Both lenses run at once, as the other families' lenses do; each is its
+    # own SDK process on the same login (checked live). failed_when: false
+    # keeps one failed lens from ending the wait and losing its finished
+    # sibling. It also rewrites failed, so claude_cli_lens_jobs_check.yml
+    # reads msg and structured instead. until still fails the task when a
+    # job outlives review_claude_cli_lens_async_seconds.
     - name: "Claude CLI: wait for both lenses"
       ansible.builtin.async_status:
         jid: "{{ item.ansible_job_id }}"
@@ -173,11 +180,14 @@
       retries: "{{ ((review_claude_cli_lens_async_seconds | int) / 5) | round(0, 'ceil') | int }}"
       delay: 5
       failed_when: false
-  # Each finished job's result file under ~/.ansible_async holds the
-  # module's arguments (the prompts, with the diff) and its findings.
-  # The results are registered above, so the files are not needed.
+  # Each started job's result file under ~/.ansible_async holds the
+  # module's arguments (the prompts, with the diff) and its findings. The
+  # results are registered by the wait, so the files are not needed. This
+  # runs when the Review dispatch or the wait fails too; failed_when: false
+  # because cleanup fails on a job whose file is already gone.
   always:
-    - name: "Claude CLI: remove both lens job files"
+    - name: "Claude CLI: remove the lens job files"
+      when: item.ansible_job_id is defined
       ansible.builtin.async_status:
         jid: "{{ item.ansible_job_id }}"
         mode: cleanup
@@ -185,7 +195,8 @@
         - "{{ _claude_cli_security_job }}"
         - "{{ _claude_cli_review_job }}"
       loop_control:
-        label: "{{ item.ansible_job_id }}"
+        label: "{{ item.ansible_job_id | default('not started') }}"
+      failed_when: false
 
 - name: "Claude CLI: collect both lens results and stop on a limit or a failed call"
   ansible.builtin.include_tasks: claude_cli_lens_jobs_check.yml
