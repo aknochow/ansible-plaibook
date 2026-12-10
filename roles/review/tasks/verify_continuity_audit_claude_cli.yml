@@ -3,29 +3,44 @@
 # include so an OpenAI/Gemini run does not require the Claude collection to be
 # installed merely because Ansible parses this shared audit file.
 
-- name: "Claude CLI: call Claude via the Agent SDK to independently audit the continuity claim"
-  aknochow.claude.agent:
-    model: "{{ review_verify_claude_cli_model | default(omit) }}"
-    prompt: "Assess the continuity claim described in your system prompt."
-    system_prompt: "{{ _continuity_audit_prompt }}"
-    effort: "{{ review_claude_cli_effort }}"
-    tools: []
-    setting_sources: "{{ review_claude_cli_setting_sources }}"
-    # >= 2: the SDK can decline the structured-output tool call on the
-    # first turn and needs a retry turn; at 1 it raises error_max_turns
-    # instead of failing cleanly. Same reason dispatch_lens_claude_cli.yml
-    # sets it.
-    max_turns: "{{ review_claude_cli_max_turns }}"
-    timeout: "{{ review_claude_cli_timeout }}"
-    output_format: "{{ {'type': 'json_schema', 'schema': continuity_audit_schema} }}"
-  environment:
-    # An API key in the environment silently overrides subscription auth,
-    # which defeats the point of agent_family=claude_cli entirely.
-    ANTHROPIC_API_KEY: ""
-    # Keep the login's claude.ai connectors (Drive, Docs, ...) out of
-    # the session: a prompt injection in the diff must not reach them.
-    ENABLE_CLAUDEAI_MCP_SERVERS: "false"
-  register: _continuity_audit_claude_cli_result
+- name: "Claude CLI: call Claude via the Agent SDK to independently audit the continuity claim (with usage-limit handling)"
+  block:
+    - name: "Claude CLI: call Claude via the Agent SDK to independently audit the continuity claim"
+      aknochow.claude.agent:
+        model: "{{ review_verify_claude_cli_model | default(omit) }}"
+        prompt: "Assess the continuity claim described in your system prompt."
+        system_prompt: "{{ _continuity_audit_prompt }}"
+        effort: "{{ review_claude_cli_effort }}"
+        tools: []
+        setting_sources: "{{ review_claude_cli_setting_sources }}"
+        # >= 2: the SDK can decline the structured-output tool call on the
+        # first turn and needs a retry turn; at 1 it raises error_max_turns
+        # instead of failing cleanly. Same reason dispatch_lens_claude_cli.yml
+        # sets it.
+        max_turns: "{{ review_claude_cli_max_turns }}"
+        timeout: "{{ review_claude_cli_timeout }}"
+        output_format: "{{ {'type': 'json_schema', 'schema': continuity_audit_schema} }}"
+      environment:
+        # An API key in the environment silently overrides subscription auth,
+        # which defeats the point of agent_family=claude_cli entirely.
+        ANTHROPIC_API_KEY: ""
+        # Keep the login's claude.ai connectors (Drive, Docs, ...) out of
+        # the session: a prompt injection in the diff must not reach them.
+        ENABLE_CLAUDEAI_MCP_SERVERS: "false"
+      register: _continuity_audit_claude_cli_result
+  rescue:
+    - name: "Claude CLI: explain a usage limit, or re-raise (continuity audit)"
+      ansible.builtin.include_tasks: claude_cli_limit_stop.yml
+      vars:
+        claude_cli_call_result: "{{ ansible_failed_result }}"
+        claude_cli_call_label: continuity audit
+        claude_cli_reraise: true
+
+- name: "Claude CLI: stop on a usage limit the continuity audit call returned"
+  ansible.builtin.include_tasks: claude_cli_limit_stop.yml
+  vars:
+    claude_cli_call_result: "{{ _continuity_audit_claude_cli_result }}"
+    claude_cli_call_label: continuity audit
 
 - name: "Claude CLI: normalize the continuity audit result"
   ansible.builtin.set_fact:

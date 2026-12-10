@@ -93,26 +93,41 @@
       '--- system prompt ---',
       ] + security_system_prompt.split('\n') }}"
 
-- name: "Claude CLI: dispatch the Security agent"
-  aknochow.claude.agent:
-    prompt: "Review this diff per your instructions."
-    system_prompt: "{{ security_system_prompt }}"
-    model: "{{ review_claude_cli_model }}"
-    effort: "{{ review_claude_cli_effort }}"
-    tools: []
-    output_format:
-      type: json_schema
-      schema: "{{ security_findings_schema }}"
-    max_turns: "{{ review_claude_cli_max_turns }}"
-    timeout: "{{ review_claude_cli_timeout }}"
-    setting_sources: "{{ review_claude_cli_setting_sources }}"
-    cwd: "{{ review_repo_path }}"
-  environment:
-    ANTHROPIC_API_KEY: ""
-    # Keep the login's claude.ai connectors (Drive, Docs, ...) out of
-    # the session: a prompt injection in the diff must not reach them.
-    ENABLE_CLAUDEAI_MCP_SERVERS: "false"
-  register: _claude_cli_security_raw
+- name: "Claude CLI: dispatch the Security agent (with usage-limit handling)"
+  block:
+    - name: "Claude CLI: dispatch the Security agent"
+      aknochow.claude.agent:
+        prompt: "Review this diff per your instructions."
+        system_prompt: "{{ security_system_prompt }}"
+        model: "{{ review_claude_cli_model }}"
+        effort: "{{ review_claude_cli_effort }}"
+        tools: []
+        output_format:
+          type: json_schema
+          schema: "{{ security_findings_schema }}"
+        max_turns: "{{ review_claude_cli_max_turns }}"
+        timeout: "{{ review_claude_cli_timeout }}"
+        setting_sources: "{{ review_claude_cli_setting_sources }}"
+        cwd: "{{ review_repo_path }}"
+      environment:
+        ANTHROPIC_API_KEY: ""
+        # Keep the login's claude.ai connectors (Drive, Docs, ...) out of
+        # the session: a prompt injection in the diff must not reach them.
+        ENABLE_CLAUDEAI_MCP_SERVERS: "false"
+      register: _claude_cli_security_raw
+  rescue:
+    - name: "Claude CLI: explain a usage limit, or re-raise (Security lens)"
+      ansible.builtin.include_tasks: claude_cli_limit_stop.yml
+      vars:
+        claude_cli_call_result: "{{ ansible_failed_result }}"
+        claude_cli_call_label: Security lens
+        claude_cli_reraise: true
+
+- name: "Claude CLI: stop on a usage limit the Security lens call returned"
+  ansible.builtin.include_tasks: claude_cli_limit_stop.yml
+  vars:
+    claude_cli_call_result: "{{ _claude_cli_security_raw }}"
+    claude_cli_call_label: Security lens
 
 - name: "Claude CLI: show the Review agent's request configuration"
   ansible.builtin.debug:
@@ -127,26 +142,41 @@
       '--- system prompt ---',
       ] + review_system_prompt.split('\n') }}"
 
-- name: "Claude CLI: dispatch the Review agent"
-  aknochow.claude.agent:
-    prompt: "Review this diff per your instructions."
-    system_prompt: "{{ review_system_prompt }}"
-    model: "{{ review_claude_cli_model }}"
-    effort: "{{ review_claude_cli_effort }}"
-    tools: []
-    output_format:
-      type: json_schema
-      schema: "{{ review_findings_schema }}"
-    max_turns: "{{ review_claude_cli_max_turns }}"
-    timeout: "{{ review_claude_cli_timeout }}"
-    setting_sources: "{{ review_claude_cli_setting_sources }}"
-    cwd: "{{ review_repo_path }}"
-  environment:
-    ANTHROPIC_API_KEY: ""
-    # Keep the login's claude.ai connectors (Drive, Docs, ...) out of
-    # the session: a prompt injection in the diff must not reach them.
-    ENABLE_CLAUDEAI_MCP_SERVERS: "false"
-  register: _claude_cli_review_raw
+- name: "Claude CLI: dispatch the Review agent (with usage-limit handling)"
+  block:
+    - name: "Claude CLI: dispatch the Review agent"
+      aknochow.claude.agent:
+        prompt: "Review this diff per your instructions."
+        system_prompt: "{{ review_system_prompt }}"
+        model: "{{ review_claude_cli_model }}"
+        effort: "{{ review_claude_cli_effort }}"
+        tools: []
+        output_format:
+          type: json_schema
+          schema: "{{ review_findings_schema }}"
+        max_turns: "{{ review_claude_cli_max_turns }}"
+        timeout: "{{ review_claude_cli_timeout }}"
+        setting_sources: "{{ review_claude_cli_setting_sources }}"
+        cwd: "{{ review_repo_path }}"
+      environment:
+        ANTHROPIC_API_KEY: ""
+        # Keep the login's claude.ai connectors (Drive, Docs, ...) out of
+        # the session: a prompt injection in the diff must not reach them.
+        ENABLE_CLAUDEAI_MCP_SERVERS: "false"
+      register: _claude_cli_review_raw
+  rescue:
+    - name: "Claude CLI: explain a usage limit, or re-raise (Review lens)"
+      ansible.builtin.include_tasks: claude_cli_limit_stop.yml
+      vars:
+        claude_cli_call_result: "{{ ansible_failed_result }}"
+        claude_cli_call_label: Review lens
+        claude_cli_reraise: true
+
+- name: "Claude CLI: stop on a usage limit the Review lens call returned"
+  ansible.builtin.include_tasks: claude_cli_limit_stop.yml
+  vars:
+    claude_cli_call_result: "{{ _claude_cli_review_raw }}"
+    claude_cli_call_label: Review lens
 
 # Declining the structured-output tool call is a documented, expected
 # outcome (see this file's header), so this assert fires in normal

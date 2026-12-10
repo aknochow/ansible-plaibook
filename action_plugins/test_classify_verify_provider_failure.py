@@ -1,7 +1,12 @@
 # -*- coding: utf-8 -*-
 """Unit tests for the verify provider failure allowlist."""
 
-from classify_verify_provider_failure import provider_failure_class, provider_failure_is_retryable
+import pytest
+from classify_verify_provider_failure import (
+    classify_failure,
+    provider_failure_class,
+    provider_failure_is_retryable,
+)
 
 # The shape of str() on the grpc errors xai-sdk chat.stream raises.
 _RST_STREAM = (
@@ -83,3 +88,23 @@ def test_other_families_keep_their_class_and_result():
     assert provider_failure_class("widget exploded") == "unknown"
     assert provider_failure_is_retryable("Error code: 429 - insufficient_quota")
     assert provider_failure_is_retryable("aknochow.claude.agent timed out after 900 seconds")
+
+
+@pytest.mark.parametrize(
+    "msg",
+    [
+        "Claude Agent SDK error: Claude AI usage limit reached",
+        "Claude Agent SDK error: Claude Code returned an error result: "
+        "You've hit your session limit · resets 1am (America/New_York) (exit code: 1)",
+        "You've hit your weekly limit",
+        "usage-limit reached",
+        "session_limit_exceeded",
+    ],
+)
+def test_subscription_usage_limit_is_quota(msg):
+    assert provider_failure_class(msg) == "quota"
+
+
+def test_reached_limit_flag_is_quota_whatever_the_message():
+    assert classify_failure("Claude Agent SDK error: Command failed with exit code 1", limit_reached=True) == "quota"
+    assert classify_failure("Claude Agent SDK error: Command failed with exit code 1") == "unknown"

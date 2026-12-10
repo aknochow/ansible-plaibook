@@ -1,0 +1,28 @@
+---
+# Stop a claude_cli review on a subscription usage limit with one clear
+# line, instead of a lens assert or a raw SDK error. aknochow.claude.agent
+# returns limit_reached and rate_limit on success and on failure.
+#
+# Vars:
+#   claude_cli_call_result  the registered result, or ansible_failed_result
+#   claude_cli_call_label   which call this was, for the message
+#   claude_cli_reraise      true in a rescue: re-raise any other failure
+
+- name: "Claude CLI: stop on a subscription usage limit ({{ claude_cli_call_label }})"
+  when: claude_cli_call_result.limit_reached | default(false) | bool
+  vars:
+    _limit: "{{ claude_cli_call_result.rate_limit | default({}, true) }}"
+    _resets_at: "{{ _limit.resets_at | default(none) }}"
+  ansible.builtin.fail:
+    msg: >-
+      Claude subscription usage limit reached during the {{ claude_cli_call_label }} call
+      ({{ _limit.rate_limit_type | default('limit window', true) }};
+      {{ ('resets at ' ~ ('%Y-%m-%d %H:%M %Z' | strftime(_resets_at | int)))
+         if (_resets_at | string) is match('^[0-9]+$') else 'reset time not reported' }}).
+      No other provider was called. Run the review again after the reset, or
+      choose an API-key provider with -e agent_family=<family>.
+
+- name: "Claude CLI: re-raise the {{ claude_cli_call_label }} failure"
+  when: claude_cli_reraise | default(false) | bool
+  ansible.builtin.fail:
+    msg: "{{ claude_cli_call_result.msg | default('aknochow.claude.agent failed') }}"

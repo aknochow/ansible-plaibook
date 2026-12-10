@@ -13,8 +13,8 @@ collections:
     version: 1350ea95180da8a128663252c72a1c356c364a64
   - name: https://github.com/aknochow/ansible-claude.git
     type: git
-    # SHA is ansible-claude #37 on main (lock off advisories). SDK pins are still anthropic 1.11.0 and claude-agent-sdk 0.2.163 from #30.
-    version: e5522de6a00d26f74aa6204a8dc7d21dcb3cbbdb
+    # SHA is ansible-claude #39 on main (agent returns rate_limit and limit_reached). SDK pins are still anthropic 1.11.0 and claude-agent-sdk 0.2.163 from #30.
+    version: 822ab3a9b400e18a0f89cccb131dc698a62edcaf
   - name: https://github.com/aknochow/ansible-gemini.git
     type: git
     # SHA is ansible-gemini #29 on main (lock off advisories). google-genai 2.27.0 is still the pin from #22.

@@ -65,6 +65,7 @@
     - _verify_provider_shape | bool
   classify_verify_provider_failure:
     msg: "{{ verify_provider_failed_result.msg | default('') }}"
+    limit_reached: "{{ verify_provider_failed_result.limit_reached | default(false) | bool }}"
   register: _verify_provider_retry
 
 - name: Re-raise authentication, invalid-request, and unknown provider failures
