@@ -33,6 +33,7 @@ PLAYBOOKS=(
   "tests/test_briefing_missing_summary.yml"
   "tests/test_briefing_snapshot.yml"
   "tests/test_checklist_execution.yml"
+  "tests/test_claude_cli_lens_jobs.yml"
   "tests/test_claude_cli_limit_stop.yml"
   "tests/test_clone_transient_retry.yml"
   "tests/test_commit_range.yml"
