@@ -18,6 +18,7 @@ from github_pr_review import (
     commits_to_gate,
     fill_pull_request,
     finding_key,
+    gate,
     gate_state,
     latest_check_runs,
     main,
@@ -32,6 +33,7 @@ from github_pr_review import (
     review_event,
     review_matches,
     review_payload,
+    review_workflow_suite_ids,
     reviewed_sha_is_current,
     select_gate_sha,
     should_post,
@@ -1386,3 +1388,122 @@ def test_a_cut_off_key_keeps_the_comment_and_summary_markers():
     assert actions[0]["op"] == "unanchored"
     body = summary_body({"targets": [{"verdict": "NEEDS_CHANGES", "score": 80}]}, actions)
     assert body.endswith(SUMMARY_MARKER)
+
+
+# PLAI-157: the review workflow's own run hit startup_failure and left an
+# empty completed suite on the head commit. The gate read that suite as
+# "other checks failed", so the commit could never be reviewed.
+_SHA40 = "07d1683" + "0" * 33
+_CI_RUN = "https://github.com/aknochow/ansible-plaibook/actions/runs/70/job/{job}"
+_MACOS_RUN = "https://github.com/aknochow/ansible-plaibook/actions/runs/71/job/{job}"
+
+
+def _fake_api(monkeypatch, workflow_runs, check_runs, suites):
+    def fake_get_all(url, key):
+        return {"workflow_runs": workflow_runs, "check_runs": check_runs, "check_suites": suites}[key]
+
+    monkeypatch.setattr("github_pr_review._get_all", fake_get_all)
+
+
+def _startup_failed_review():
+    return {
+        "id": 48079484837,
+        "path": ".github/workflows/plai-review.yml",
+        "check_suite_id": 777,
+        "status": "completed",
+        "conclusion": "startup_failure",
+    }
+
+
+def _green_ci():
+    workflow_runs = [{"id": 70, "path": ".github/workflows/ci.yml", "check_suite_id": 2}]
+    check_runs = [
+        {
+            "id": 1,
+            "name": "Test (Python 3.12)",
+            "status": "completed",
+            "conclusion": "success",
+            "check_suite": {"id": 2},
+            "details_url": _CI_RUN.format(job=1),
+        }
+    ]
+    suites = [{"id": 2, "status": "completed", "conclusion": "success", "app": {"slug": "github-actions"}}]
+    return workflow_runs, check_runs, suites
+
+
+def _empty_startup_failure_suite(suite_id):
+    return {"id": suite_id, "status": "completed", "conclusion": "startup_failure", "app": {"slug": "github-actions"}}
+
+
+def test_review_workflow_suite_ids_match_the_caller_path_only():
+    runs = [
+        _startup_failed_review(),
+        {"id": 5, "path": ".github/workflows/ci.yml", "check_suite_id": 2},
+        {"id": 6, "path": ".github/workflows/plai-review-run.yml", "check_suite_id": 3},
+        {"id": 7, "path": ".github/workflows/plai-review.yml"},
+    ]
+    assert review_workflow_suite_ids(runs) == {"777"}
+
+
+def test_gate_passes_when_only_the_review_workflow_failed_to_start(monkeypatch):
+    workflow_runs, check_runs, suites = _green_ci()
+    workflow_runs.append(_startup_failed_review())
+    suites.append(_empty_startup_failure_suite(777))
+    _fake_api(monkeypatch, workflow_runs, check_runs, suites)
+    assert gate("aknochow/ansible-plaibook", _SHA40) == "passed"
+
+
+def test_gate_still_blocks_an_empty_failed_suite_from_another_workflow(monkeypatch):
+    workflow_runs, check_runs, suites = _green_ci()
+    workflow_runs.append(
+        {"id": 72, "path": ".github/workflows/ci-macos.yml", "check_suite_id": 778, "conclusion": "startup_failure"}
+    )
+    suites.append(_empty_startup_failure_suite(778))
+    _fake_api(monkeypatch, workflow_runs, check_runs, suites)
+    assert gate("aknochow/ansible-plaibook", _SHA40) == "failed"
+
+
+def test_gate_blocks_a_real_failed_check_beside_a_startup_failed_review(monkeypatch):
+    workflow_runs, check_runs, suites = _green_ci()
+    workflow_runs.append(_startup_failed_review())
+    suites.append(_empty_startup_failure_suite(777))
+    check_runs[0]["conclusion"] = "failure"
+    suites[0]["conclusion"] = "failure"
+    _fake_api(monkeypatch, workflow_runs, check_runs, suites)
+    assert gate("aknochow/ansible-plaibook", _SHA40) == "failed"
+
+
+def test_gate_blocks_a_cancelled_macos_job_until_its_retry_passes(monkeypatch):
+    workflow_runs, check_runs, suites = _green_ci()
+    workflow_runs.append({"id": 71, "path": ".github/workflows/ci-macos.yml", "check_suite_id": 4})
+    check_runs.append(
+        {
+            "id": 10,
+            "name": "Test (Python 3.13, macos-26)",
+            "status": "completed",
+            "conclusion": "cancelled",
+            "check_suite": {"id": 4},
+            "details_url": _MACOS_RUN.format(job=10),
+        }
+    )
+    macos_suite = {"id": 4, "status": "completed", "conclusion": "cancelled", "app": {"slug": "github-actions"}}
+    suites.append(macos_suite)
+    _fake_api(monkeypatch, workflow_runs, check_runs, suites)
+    assert gate("aknochow/ansible-plaibook", _SHA40) == "failed"
+
+    # "Re-run failed jobs" adds a new attempt to the same Actions run and suite.
+    retry = {
+        "id": 11,
+        "name": "Test (Python 3.13, macos-26)",
+        "status": "in_progress",
+        "conclusion": None,
+        "check_suite": {"id": 4},
+        "details_url": _MACOS_RUN.format(job=11),
+    }
+    check_runs.append(retry)
+    macos_suite.update(status="in_progress", conclusion=None)
+    assert gate("aknochow/ansible-plaibook", _SHA40) == "waiting"
+
+    retry.update(status="completed", conclusion="success")
+    macos_suite.update(status="completed", conclusion="success")
+    assert gate("aknochow/ansible-plaibook", _SHA40) == "passed"

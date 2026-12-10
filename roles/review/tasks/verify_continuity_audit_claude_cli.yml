@@ -20,6 +20,12 @@
         max_turns: "{{ review_claude_cli_max_turns }}"
         timeout: "{{ review_claude_cli_timeout }}"
         output_format: "{{ {'type': 'json_schema', 'schema': continuity_audit_schema} }}"
+        # The checkout under review, as the lens, explore and verify calls
+        # use. Left unset, the SDK inherits the controller's working
+        # directory, and a directory that holds Claude Code project config
+        # can stall its initialize handshake (see dispatch_lens_claude_cli.yml).
+        # tools is [], so the audit reads nothing from it.
+        cwd: "{{ review_repo_path }}"
       environment:
         # An API key in the environment silently overrides subscription auth,
         # which defeats the point of agent_family=claude_cli entirely.
