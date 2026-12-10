@@ -21,7 +21,8 @@ install it with `pipx install plaibook` and stop.
    human-readable output. Do not read `~/.cache/ansible-plaibook/last_run.json`.
 2. Never pass `--post`, and never post, comment or approve on a PR,
    unless the user asked for that in this conversation.
-3. Each review calls a paid model. Run only the reviews the user asked
+3. A review calls a paid model unless plai replays an earlier result for
+   the same commit (`cache_hit: true`). Run only the reviews the user asked
    for. Ask first before any other run: a second attempt, `-f`, another
    provider, or several reviews at once. Rerunning a command that your own
    tool timeout killed is not a second attempt.
