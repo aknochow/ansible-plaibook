@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
+import time
 from argparse import Namespace
 from pathlib import Path
 
@@ -227,19 +229,46 @@ def test_an_interrupted_swap_keeps_the_old_copy_and_is_cleaned_up(home, monkeypa
     assert "disk full" in result.detail
     monkeypatch.setattr(Path, "rename", real_rename)
 
-    # The old copy was moved aside before the failure; it is either back in
-    # place or gone, never mixed with new files.
-    assert not copy.exists() or _files(copy) == old
-    assert _states(sync_skill(home)) == {"claude-code": INSTALLED}
+    # The old copy was moved aside before the failure and is put back.
+    assert _files(copy) == old
+    assert _states(sync_skill(home)) == {"claude-code": UPDATED}
     assert _files(copy) == SOURCE
     assert [p.name for p in copy.parent.iterdir() if p.name != "plai"] == []
 
 
-def test_leftover_staging_folders_are_removed_on_the_next_sync(home):
-    (home / ".claude" / "skills" / ".plai.staging-abc" / "references").mkdir(parents=True)
-    (home / ".claude" / "skills" / ".plai.retired-def").mkdir()
+def _age(path, seconds=3600):
+    then = time.time() - seconds
+    os.utime(path, (then, then))
+
+
+def test_old_leftover_folders_plai_made_are_removed_on_the_next_sync(home):
+    skills = home / ".claude" / "skills"
+    (skills / ".plai.staging-abc" / "references").mkdir(parents=True)
+    (skills / ".plai.staging-abc" / MANIFEST_NAME).write_text("{}")
+    (skills / ".plai.retired-def").mkdir()
+    _age(skills / ".plai.staging-abc")
+    _age(skills / ".plai.retired-def")
     sync_skill(home)
-    assert [p.name for p in (home / ".claude" / "skills").iterdir()] == ["plai"]
+    assert [p.name for p in skills.iterdir()] == ["plai"]
+
+
+def test_a_leftover_name_without_plais_manifest_is_left_alone(home):
+    skills = home / ".claude" / "skills"
+    mine = skills / ".plai.retired-mine"
+    mine.mkdir(parents=True)
+    (mine / "notes.md").write_text("mine\n")
+    _age(mine)
+    sync_skill(home)
+    assert (mine / "notes.md").read_text() == "mine\n"
+
+
+def test_a_fresh_leftover_may_belong_to_a_running_sync_and_is_left_alone(home):
+    skills = home / ".claude" / "skills"
+    running = skills / ".plai.staging-running"
+    running.mkdir(parents=True)
+    (running / MANIFEST_NAME).write_text("{}")
+    sync_skill(home)
+    assert running.is_dir()
 
 
 def test_leaves_a_symlinked_skill_alone(home, tmp_path):
@@ -640,3 +669,13 @@ def test_plai_skill_install_syncs_without_changing_the_setting(cli_home, tmp_pat
     err = capsys.readouterr().err
     assert "migrated" in err
     assert "plai skill enable" in err
+
+
+def test_plai_skill_install_with_no_agent_cli_says_nothing_was_installed(cli_home, capsys):
+    from plaibook.cli import main
+
+    (cli_home / ".claude").rmdir()
+    assert main(["skill", "install"]) == 0
+    err = capsys.readouterr().err
+    assert "no agent CLIs found; nothing installed" in err
+    assert "every copy is in sync" not in err

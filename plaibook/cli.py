@@ -1226,6 +1226,9 @@ def _skill_status() -> int:
 
 def _skill_install() -> int:
     """Install or refresh the copies now, whatever plai_skill says."""
+    if not review_skill.detected_locations():
+        print("plai skill: no agent CLIs found; nothing installed", file=sys.stderr)
+        return 0
     rc = review_skill.sync_to_stderr()
     if rc == 0:
         print("plai skill: every copy is in sync", file=sys.stderr)

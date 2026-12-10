@@ -36,6 +36,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Mapping, TextIO
@@ -52,6 +53,8 @@ _PARTS = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 _TOPIC = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _STAGING = ".staging-"
 _RETIRED = ".retired-"
+# A leftover younger than this may belong to a sync that is still running.
+_LEFTOVER_AGE_SECONDS = 300
 
 CURRENT = "current"  # matches this install
 INSTALLED = "installed"  # written by this sync
@@ -334,13 +337,15 @@ def _write_copy(directory: Path, source: Mapping[str, bytes], manifest: bytes) -
     parent.mkdir(parents=True, exist_ok=True)
     _remove_staging(directory)
     staging = Path(tempfile.mkdtemp(dir=parent, prefix=f".{directory.name}{_STAGING}"))
+    retired = None
     try:
+        # The manifest goes in first: it marks the folder as plai's if the
+        # sync stops part way through.
+        (staging / MANIFEST_NAME).write_bytes(manifest)
         for name, data in source.items():
             target = staging / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
-        (staging / MANIFEST_NAME).write_bytes(manifest)
-        retired = None
         if directory.exists():
             retired = Path(tempfile.mkdtemp(dir=parent, prefix=f".{directory.name}{_RETIRED}"))
             retired.rmdir()
@@ -348,16 +353,38 @@ def _write_copy(directory: Path, source: Mapping[str, bytes], manifest: bytes) -
         staging.rename(directory)
     except OSError:
         shutil.rmtree(staging, ignore_errors=True)
+        if retired is not None and retired.exists() and not directory.exists():
+            try:
+                retired.rename(directory)
+            except OSError:
+                pass
         raise
     if retired is not None:
         shutil.rmtree(retired, ignore_errors=True)
 
 
-def _remove_staging(directory: Path) -> None:
-    """Remove hidden folders an interrupted sync of ``directory`` left behind."""
+def _remove_staging(directory: Path, *, now: float | None = None) -> None:
+    """Remove hidden folders an interrupted sync of ``directory`` left behind.
+
+    A folder is removed only when plai made it (it is empty or holds a
+    regular manifest file) and it is old enough that no running sync is
+    still using it. Anything else with a matching name is left alone.
+    """
+    now = time.time() if now is None else now
     for prefix in (_STAGING, _RETIRED):
         for leftover in directory.parent.glob(f".{directory.name}{prefix}*"):
-            if leftover.is_dir() and not leftover.is_symlink():
+            if leftover.is_symlink() or not leftover.is_dir():
+                continue
+            try:
+                if now - leftover.stat().st_mtime < _LEFTOVER_AGE_SECONDS:
+                    continue
+                manifest = leftover / MANIFEST_NAME
+                plai_made = not any(leftover.iterdir()) or (
+                    manifest.is_file() and not manifest.is_symlink()
+                )
+            except OSError:
+                continue
+            if plai_made:
                 shutil.rmtree(leftover, ignore_errors=True)
 
 
