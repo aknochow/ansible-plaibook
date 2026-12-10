@@ -31,6 +31,10 @@ SDKS = {
     "openshell": ("openshell-requirements.txt", "openshell.in"),
 }
 REGENERATE = "./scripts/compile-hashed-sdks.sh"
+# plaibook itself depends on these, so uv.lock has to carry them. The other
+# SDKs are collection dependencies, installed only from plaibook/hashed and
+# the image; uv.lock is compared for them only if one becomes a dependency.
+IN_LOCK = {"openshell"}
 
 _PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]+\])?==([^\\\s;]+)\s*(?:;\s*([^\\]*?))?\s*\\?$")
 _LOCK_PACKAGE = re.compile(r'^\[\[package\]\]\nname = "([^"]+)"\nversion = "([^"]+)"', re.M)
@@ -80,7 +84,9 @@ def test_provider_sdk_pins_match_the_image():
                 f"pins {hashed} for Python {env['python_version']}. Set {dist} to {want} in "
                 f"plaibook/hashed/{in_file}, then run {REGENERATE}."
             )
-        if locked and want not in locked:
+        if not locked and dist in IN_LOCK:
+            problems.append(f"{dist}: uv.lock has no entry. Add {want} to uv.lock (uv lock), then run {REGENERATE}.")
+        elif locked and want not in locked:
             problems.append(
                 f"{dist}: the image installs {want} ({IMAGE.name}) but uv.lock has "
                 f"{', '.join(sorted(locked))}. Move both to the same version (uv lock), then run {REGENERATE}."
@@ -91,3 +97,7 @@ def test_provider_sdk_pins_match_the_image():
 def test_the_image_pins_every_provider_sdk():
     image = _image_pins(_image_python())
     assert set(SDKS) <= set(image)
+
+
+def test_uv_lock_carries_the_plaibook_sdk_dependencies():
+    assert IN_LOCK <= set(_lock_versions())
