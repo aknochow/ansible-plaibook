@@ -145,3 +145,30 @@ def test_github_summary_body_is_version_text():
     lines = body.splitlines()
     assert lines[0] == "plaibook review: **READY_FOR_HUMAN_REVIEW**"
     assert lines[2] == version_text()
+
+
+def test_version_filter_loads_without_the_installed_package():
+    """AAP runs review.yml from the checkout in the image, where plaibook is not installed."""
+    import sys
+
+    filter_path = ROOT / "filter_plugins" / "plaibook_version.py"
+    probe = (
+        "import importlib.abc, importlib.util, sys\n"
+        "class Block(importlib.abc.MetaPathFinder):\n"
+        "    def find_spec(self, name, path=None, target=None):\n"
+        "        if name == 'plaibook' or name.startswith('plaibook.'):\n"
+        "            raise ImportError(name)\n"
+        "sys.meta_path.insert(0, Block())\n"
+        "spec = importlib.util.spec_from_file_location('version_filter', sys.argv[1])\n"
+        "mod = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(mod)\n"
+        "print(mod.FilterModule().filters()['plaibook_version_line'](''))\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", probe, str(filter_path)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    assert "plaibook" in done.stdout.lower()
