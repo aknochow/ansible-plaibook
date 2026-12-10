@@ -485,6 +485,54 @@ def test_image_runtime_skips_host_collection_and_sdk_installs():
     assert tasks["Ensure the selected provider Python SDK is installed"]["when"] == gate
 
 
+def _runtime_from_image(env_value: str | None, tmp_path: Path, *extra: str) -> str:
+    """Run review.yml's own review_runtime_from_image expression and print the gate."""
+    play = yaml.safe_load((REPO_ROOT / "review.yml").read_text(encoding="utf-8"))
+    key = "review_runtime_from_image"
+    expr = next(p["vars"][key] for p in play if key in p.get("vars", {}))
+    book = tmp_path / "gate.yml"
+    book.write_text(
+        yaml.safe_dump(
+            [
+                {
+                    "hosts": "localhost",
+                    "gather_facts": False,
+                    "vars": {"review_runtime_from_image": expr},
+                    "tasks": [
+                        {
+                            "ansible.builtin.debug": {
+                                "msg": "GATE={{ not (review_runtime_from_image | default(false) | bool) }}"
+                            }
+                        }
+                    ],
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    env = {k: v for k, v in os.environ.items() if k != "PLAIBOOK_EE"}
+    if env_value is not None:
+        env["PLAIBOOK_EE"] = env_value
+    done = subprocess.run(
+        ["ansible-playbook", "-i", "localhost,", "-c", "local", *extra, str(book)],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=120,
+        check=True,
+    )
+    return "GATE=False" if "GATE=False" in done.stdout else "GATE=True"
+
+
+@pytest.mark.skipif(shutil.which("ansible-playbook") is None, reason="ansible-playbook is not installed")
+def test_the_image_marker_skips_runtime_installs(tmp_path):
+    """GATE=True means the collection and provider SDK installs run."""
+    assert _runtime_from_image(None, tmp_path) == "GATE=True"
+    assert _runtime_from_image("1", tmp_path) == "GATE=False"
+    assert _runtime_from_image("0", tmp_path) == "GATE=True"
+    assert _runtime_from_image("1", tmp_path, "-e", "review_runtime_from_image=false") == "GATE=True"
+
+
 def test_ledger_host_lookup_works_without_a_hostname_binary():
     """The execution environment has no hostname command. default() evaluates its argument anyway."""
     for name in ("roles/review/tasks/write_last_run_files.yml", "roles/review/defaults/main.yml"):

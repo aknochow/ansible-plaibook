@@ -30,6 +30,10 @@ ansible-navigator run review.yml \
 
 `cosign verify` has to succeed before navigator runs. The identity is this release's workflow ref, `refs/tags/v0.1.26` for tag `0.1.26`, not a signature minted for `main` or for another release.
 
+The image sets `PLAIBOOK_EE=1`, and `review.yml` defaults `review_runtime_from_image` to true when it sees it. A job template or navigator run then uses the image's collections and provider SDKs and installs nothing, so it needs no extra var. Without that, `ensure_provider_sdk` would try to install the hashed SDK pin as uid 1000 into the image's root-owned site-packages, and the run would stop before any lens. `-e review_runtime_from_image=false` still forces the per-run installs. An image built before `PLAIBOOK_EE` was added needs `-e review_runtime_from_image=true`.
+
+The provider SDK pins in the image match `plaibook/hashed`, which is what the per-run install uses. `scripts/test_sdk_pins_match_image.py` fails CI when they drift. See [Dependency map](dependency-map.md#execution-environment-pins).
+
 Pass the same extra vars you would pass to `ansible-playbook` (`-e review_type=commit`, and so on). GitHub, GitLab, and OpenShell credentials are job inputs. They are not baked into the image. `ssh_proxy.py` and OpenShell certs are not in the image either.
 
 The package starts private. Controller needs a `ghcr.io` registry credential until the package is made public. This workflow cannot change that setting.
@@ -55,7 +59,7 @@ For the default image, `plai` runs `cosign verify` against this release's workfl
 
 ### What the container can see
 
-Collections and provider SDKs come from the image. `review_runtime_from_image` skips the per-run installs, no collection cache is mounted, and each container has its own home, so concurrent runs with different pins cannot share a collection path.
+Collections and provider SDKs come from the image. `review_runtime_from_image` (set by `plai`, and by the image's `PLAIBOOK_EE=1`) skips the per-run installs, no collection cache is mounted, and each container has its own home, so concurrent runs with different pins cannot share a collection path.
 
 | Host path | Container path | Mode | Why |
 |---|---|---|---|

@@ -1,3 +1,6 @@
-# Collection lock: google-genai 2.27.0 (ansible-gemini #22).
-# Compile: scripts/compile-hashed-sdks.sh
-google-genai==2.27.0
+# Same version as execution-environment-requirements.in (the image) on
+# Python 3.11+. google-genai 3.x requires 3.11, so 3.10 keeps 2.27.0.
+# scripts/test_sdk_pins_match_image.py fails when they differ.
+# Compile: scripts/compile-hashed-sdks.sh (--universal, for the marker)
+google-genai==3.6.1; python_version >= "3.11"
+google-genai==2.27.0; python_version < "3.11"

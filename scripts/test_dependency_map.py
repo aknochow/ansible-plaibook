@@ -24,17 +24,21 @@ _DIRECT = (
 )
 
 
-def _hashed_pin(name: str) -> str:
+def _hashed_pins(name: str) -> set[str]:
+    """Every ``name==version`` in the hashed files, markers dropped.
+
+    gemini pins google-genai once per Python range, so one name can
+    have two versions.
+    """
     prefix = f"{name}=="
     found = set()
     for path in sorted(HASHED.glob("*-requirements.txt")):
         for line in path.read_text(encoding="utf-8").splitlines():
             stripped = line.strip().rstrip("\\").strip()
             if stripped.startswith(prefix):
-                found.add(stripped)
+                found.add(stripped.split(";", 1)[0].strip())
     assert found, name
-    assert len(found) == 1, found
-    return found.pop()
+    return found
 
 
 def test_dependency_map_names_every_collection_sha():
@@ -64,7 +68,7 @@ def test_dependency_map_names_image_pins():
 
 def test_dependency_map_names_hashed_sdk_pins():
     text = MAP.read_text(encoding="utf-8")
-    missing = [pin for name in _DIRECT if (pin := _hashed_pin(name)) not in text]
+    missing = [pin for name in _DIRECT for pin in sorted(_hashed_pins(name)) if f"`{pin}`" not in text]
     assert missing == []
 
 

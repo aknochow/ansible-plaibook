@@ -8,9 +8,14 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Mapping
+
+from packaging.markers import Marker
 
 HASHED_DIR = Path(__file__).resolve().parent / "hashed"
-_DIST_PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]+\])?==([^\\\s]+)")
+_DIST_PIN = re.compile(
+    r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]+\])?==([^\\\s;]+)\s*(?:;\s*([^\\]*?))?\s*\\?$"
+)
 
 
 def hashed_requirements(filename: str) -> Path:
@@ -95,8 +100,16 @@ def hashed_install_argv(
     return uv_pip_install_hashed_argv(python, filename, dry_run=dry_run)
 
 
-def pinned_versions(filename: str) -> dict[str, str]:
-    """Map PEP 503 distribution names to the exact versions in ``filename``."""
+def pinned_versions(filename: str, environment: Mapping[str, str] | None = None) -> dict[str, str]:
+    """Map PEP 503 distribution names to the exact versions in ``filename``.
+
+    A ``--universal`` file can pin one distribution twice behind
+    environment markers (``google-genai`` 3.x needs Python 3.11). A line
+    counts only when its marker holds for ``environment``: marker
+    variables such as ``python_version`` for the interpreter that will
+    install it. Variables left out come from this interpreter.
+    """
+    env = dict(environment) if environment else None
     pins: dict[str, str] = {}
     for raw in hashed_requirements(filename).read_text(encoding="utf-8").splitlines():
         line = raw.strip()
@@ -104,6 +117,9 @@ def pinned_versions(filename: str) -> dict[str, str]:
             continue
         match = _DIST_PIN.match(line)
         if not match:
+            continue
+        marker = (match.group(3) or "").strip()
+        if marker and not Marker(marker).evaluate(env):
             continue
         pins[_normalize_dist(match.group(1))] = match.group(2)
     return pins

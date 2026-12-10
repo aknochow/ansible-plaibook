@@ -1,4 +1,5 @@
-# Collection lock: anthropic 1.11.0, claude-agent-sdk 0.2.163 (ansible-claude #30).
+# Same versions as execution-environment-requirements.in (the image).
+# scripts/test_sdk_pins_match_image.py fails when they differ.
 # Compile: scripts/compile-hashed-sdks.sh
-anthropic[vertex]==1.11.0
-claude-agent-sdk==0.2.163
+anthropic[vertex]==2.14.0
+claude-agent-sdk==0.2.189
