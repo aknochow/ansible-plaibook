@@ -679,3 +679,16 @@ def test_plai_skill_install_with_no_agent_cli_says_nothing_was_installed(cli_hom
     err = capsys.readouterr().err
     assert "no agent CLIs found; nothing installed" in err
     assert "every copy is in sync" not in err
+
+
+def test_plai_skill_status_fails_when_the_settings_file_is_unreadable(cli_home, tmp_path, capsys):
+    from plaibook.cli import main
+
+    vars_file = tmp_path / "config" / "ansible-plaibook" / "vars.yml"
+    vars_file.parent.mkdir(parents=True)
+    vars_file.write_text("plai_skill: [unclosed\n")
+    assert main(["skill", "status"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out.startswith("plai skill: unknown")
+    assert "not set" not in captured.out
+    assert str(vars_file) in captured.err

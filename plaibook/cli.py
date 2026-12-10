@@ -1205,22 +1205,32 @@ def _sync_review_skill_from_install() -> None:
 
 
 def _skill_status() -> int:
-    """Print the setting and each location's copy. Writes nothing."""
+    """Print the setting and each location's copy. Writes nothing.
+
+    Exit 1 when the setting cannot be read or a copy cannot be checked.
+    """
+    config_error = False
     try:
         chosen = review_skill.setting(load_vars())
     except ConfigError as exc:
         print(str(exc), file=sys.stderr)
+        config_error = True
         chosen = None
-    hint = {
-        review_skill.ENABLED: "plai update keeps these copies current",
-        review_skill.DISABLED: "plai does not update these copies; plai skill enable turns it on",
-        None: "plai skill enable turns it on",
-    }[chosen]
-    print(f"plai skill: {chosen or 'not set'} ({hint})")
+    if config_error:
+        print("plai skill: unknown (the settings file could not be read)")
+    else:
+        hint = {
+            review_skill.ENABLED: "plai update keeps these copies current",
+            review_skill.DISABLED: "plai does not update these copies; plai skill enable turns it on",
+            None: "plai skill enable turns it on",
+        }[chosen]
+        print(f"plai skill: {chosen or 'not set'} ({hint})")
     results = review_skill.sync_skill(write=False)
     if not results:
         print("  no agent CLIs found")
     review_skill.print_results(results, stderr=sys.stdout)
+    if config_error:
+        return 1
     return 1 if any(item.state == review_skill.ERROR for item in results) else 0
 
 
