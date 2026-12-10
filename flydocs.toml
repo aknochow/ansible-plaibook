@@ -19,6 +19,7 @@ tagline = "Deterministic AI code review, orchestrated in Ansible"
     { "GitHub Review Check" = "github-review-check.md" },
     { "Execution Environment" = "execution-environment.md" },
     { "Models and Reasoning Effort" = "models.md" },
+    { "The plai Skill for Agents" = "agent-skill.md" },
     { "Release" = "release.md" },
 ]
 

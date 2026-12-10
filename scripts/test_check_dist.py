@@ -35,7 +35,7 @@ def test_complete_dist_passes(tmp_path: Path, capsys):
 def test_wheel_without_the_review_skill_fails(tmp_path: Path, capsys):
     dist = _dist(tmp_path, wheel_files=WHEEL_FILES[:-1])
     assert main([str(dist)]) == 1
-    assert "skills/ansible-plaibook-review/SKILL.md" in capsys.readouterr().err
+    assert "skills/plai/SKILL.md" in capsys.readouterr().err
 
 
 def test_sdist_without_review_yml_fails(tmp_path: Path, capsys):

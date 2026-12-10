@@ -27,10 +27,10 @@ def _manifest() -> tuple[set[str], set[str]]:
 
 def test_every_vendored_file_is_in_the_sdist():
     includes, _ = _manifest()
-    missing = [name for name in (*SHARE_FILES, str(SKILL_RELATIVE)) if name not in includes]
+    missing = [name for name in SHARE_FILES if name not in includes]
     assert missing == []
 
 
 def test_every_vendored_tree_is_in_the_sdist():
     _, grafts = _manifest()
-    assert [name for name in SHARE_TREES if name not in grafts] == []
+    assert [name for name in (*SHARE_TREES, str(SKILL_RELATIVE)) if name not in grafts] == []
