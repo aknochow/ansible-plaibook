@@ -1,0 +1,85 @@
+---
+# claude_cli_lens_jobs_check.yml reads both async lens jobs. The results
+# here have the shape async_status returns for a finished job after the
+# wait's failed_when: false (failed false, msg only when the module
+# failed). A usage limit on either lens wins over another failure, a
+# failed call re-raises its own message, and an answer without
+# structured output is left to the lens asserts. No live model.
+
+- name: Claude CLI lens jobs
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    _ok: {finished: 1, failed: false, structured: {findings: [], scores: {}}, limit_reached: false}
+    _declined: {finished: 1, failed: false, text: "a draft", stop_reason: end_turn, limit_reached: false}
+    _failed: {finished: 1, failed: false, msg: "Claude Agent SDK error: boom", limit_reached: false}
+    _limited:
+      finished: 1
+      failed: false
+      msg: "Claude Agent SDK error: You've hit your session limit"
+      limit_reached: true
+      rate_limit: {status: rejected, rate_limit_type: five_hour}
+
+  tasks:
+    - name: Both lenses answered
+      ansible.builtin.include_role:
+        name: review
+        tasks_from: claude_cli_lens_jobs_check.yml
+      vars:
+        _claude_cli_lens_jobs: {results: ["{{ _ok }}", "{{ _ok }}"]}
+
+    - name: Check both results were collected
+      ansible.builtin.assert:
+        that:
+          - _claude_cli_security_raw.structured is defined
+          - _claude_cli_review_raw.structured is defined
+
+    - name: A declined answer is not a failed call
+      ansible.builtin.include_role:
+        name: review
+        tasks_from: claude_cli_lens_jobs_check.yml
+      vars:
+        _claude_cli_lens_jobs: {results: ["{{ _declined }}", "{{ _ok }}"]}
+
+    - name: Check the declined answer is kept for the lens assert
+      ansible.builtin.assert:
+        that:
+          - _claude_cli_security_raw.structured is not defined
+          - _claude_cli_security_raw.stop_reason == 'end_turn'
+
+    - name: A limit on the Review lens wins over a failed Security call
+      block:
+        - name: Check both jobs
+          ansible.builtin.include_role:
+            name: review
+            tasks_from: claude_cli_lens_jobs_check.yml
+          vars:
+            _claude_cli_lens_jobs: {results: ["{{ _failed }}", "{{ _limited }}"]}
+        - name: The limit must not pass
+          ansible.builtin.fail:
+            msg: limit was not stopped
+      rescue:
+        - name: Check the limit message names the Review lens
+          ansible.builtin.assert:
+            that:
+              - "'usage limit reached during the Review lens call' in ansible_failed_result.msg"
+              - "'five_hour' in ansible_failed_result.msg"
+
+    - name: A failed Review call re-raises its own message
+      block:
+        - name: Check both jobs
+          ansible.builtin.include_role:
+            name: review
+            tasks_from: claude_cli_lens_jobs_check.yml
+          vars:
+            _claude_cli_lens_jobs: {results: ["{{ _ok }}", "{{ _failed }}"]}
+        - name: The failure must not pass
+          ansible.builtin.fail:
+            msg: failure was not re-raised
+      rescue:
+        - name: Check the re-raised message
+          ansible.builtin.assert:
+            that:
+              - "ansible_failed_result.msg == 'Claude Agent SDK error: boom'"

@@ -322,6 +322,10 @@ review_claude_cli_max_turns: "{{ lookup('ansible.builtin.env', 'ANSIBLE_REVIEW_C
 # 900 not 600: the CLI has subprocess startup on top of the same model
 # work, and a timeout here wastes the whole run's prior stages.
 review_claude_cli_timeout: "{{ lookup('ansible.builtin.env', 'ANSIBLE_REVIEW_CLAUDE_CLI_TIMEOUT') | default(900, true) | float }}"
+# How long each async claude_cli lens job may run. The module stops itself
+# at review_claude_cli_timeout and makes one attempt, so this leaves a
+# minute for SDK startup and teardown on top.
+review_claude_cli_lens_async_seconds: "{{ ((review_claude_cli_timeout | float) + 60) | int }}"
 
 review_output_base: "{{ lookup('env', 'HOME') }}/reviews"
 
