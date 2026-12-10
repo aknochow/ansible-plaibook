@@ -112,7 +112,7 @@
     # Keep the login's claude.ai connectors (Drive, Docs, ...) out of
     # the session: a prompt injection in the diff must not reach them.
     ENABLE_CLAUDEAI_MCP_SERVERS: "false"
-  async: "{{ claude_cli_lens_async_seconds }}"
+  async: "{{ review_claude_cli_lens_async_seconds }}"
   poll: 0
   register: _claude_cli_security_job
 
@@ -148,7 +148,7 @@
     # Keep the login's claude.ai connectors (Drive, Docs, ...) out of
     # the session: a prompt injection in the diff must not reach them.
     ENABLE_CLAUDEAI_MCP_SERVERS: "false"
-  async: "{{ claude_cli_lens_async_seconds }}"
+  async: "{{ review_claude_cli_lens_async_seconds }}"
   poll: 0
   register: _claude_cli_review_job
 
@@ -157,20 +157,35 @@
 # keeps one failed lens from ending the wait and losing its finished
 # sibling. It also rewrites failed, so claude_cli_lens_jobs_check.yml
 # reads msg and structured instead. until still fails the task when a
-# job outlives claude_cli_lens_async_seconds.
-- name: "Claude CLI: wait for both lenses"
-  ansible.builtin.async_status:
-    jid: "{{ item.ansible_job_id }}"
-  loop:
-    - "{{ _claude_cli_security_job }}"
-    - "{{ _claude_cli_review_job }}"
-  loop_control:
-    label: "{{ item.ansible_job_id }}"
-  register: _claude_cli_lens_jobs
-  until: _claude_cli_lens_jobs.finished
-  retries: "{{ ((claude_cli_lens_async_seconds | int) / 5) | round(0, 'ceil') | int }}"
-  delay: 5
-  failed_when: false
+# job outlives review_claude_cli_lens_async_seconds.
+- name: "Claude CLI: wait for both lenses, then remove their job files"
+  block:
+    - name: "Claude CLI: wait for both lenses"
+      ansible.builtin.async_status:
+        jid: "{{ item.ansible_job_id }}"
+      loop:
+        - "{{ _claude_cli_security_job }}"
+        - "{{ _claude_cli_review_job }}"
+      loop_control:
+        label: "{{ item.ansible_job_id }}"
+      register: _claude_cli_lens_jobs
+      until: _claude_cli_lens_jobs.finished
+      retries: "{{ ((review_claude_cli_lens_async_seconds | int) / 5) | round(0, 'ceil') | int }}"
+      delay: 5
+      failed_when: false
+  # Each finished job's result file under ~/.ansible_async holds the
+  # module's arguments (the prompts, with the diff) and its findings.
+  # The results are registered above, so the files are not needed.
+  always:
+    - name: "Claude CLI: remove both lens job files"
+      ansible.builtin.async_status:
+        jid: "{{ item.ansible_job_id }}"
+        mode: cleanup
+      loop:
+        - "{{ _claude_cli_security_job }}"
+        - "{{ _claude_cli_review_job }}"
+      loop_control:
+        label: "{{ item.ansible_job_id }}"
 
 - name: "Claude CLI: collect both lens results and stop on a limit or a failed call"
   ansible.builtin.include_tasks: claude_cli_lens_jobs_check.yml

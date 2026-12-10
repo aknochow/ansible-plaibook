@@ -325,7 +325,7 @@ review_claude_cli_timeout: "{{ lookup('ansible.builtin.env', 'ANSIBLE_REVIEW_CLA
 # How long each async claude_cli lens job may run. The module stops itself
 # at review_claude_cli_timeout and makes one attempt, so this leaves a
 # minute for SDK startup and teardown on top.
-claude_cli_lens_async_seconds: "{{ ((review_claude_cli_timeout | float) + 60) | int }}"
+review_claude_cli_lens_async_seconds: "{{ ((review_claude_cli_timeout | float) + 60) | int }}"
 
 review_output_base: "{{ lookup('env', 'HOME') }}/reviews"
 
