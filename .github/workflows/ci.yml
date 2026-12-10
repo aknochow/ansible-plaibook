@@ -9,23 +9,27 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the older run. Runs on main all finish.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# macOS jobs live in ci-macos.yml. The hosted macOS arm64 pool is often
+# out of capacity, and a job it never picks up is cancelled after about
+# 15 minutes. That turned main red and made the plai review gate fail.
+
 jobs:
   test:
     # Ubuntu names stay "Test (Python 3.x)" so they match the required
     # status checks on main. Jobs on any other runner include the OS.
     name: "${{ matrix.os == 'ubuntu-latest' && format('Test (Python {0})', matrix.python-version) || format('Test (Python {0}, {1})', matrix.python-version, matrix.os) }}"
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
         python-version: ["3.10", "3.11", "3.12", "3.13"]
-        include:
-          # Homebrew-class Mac install is Python 3.10 + old setuptools.
-          - os: macos-latest
-            python-version: "3.10"
-          - os: macos-latest
-            python-version: "3.13"
 
     steps:
       - name: Check out repository
@@ -94,6 +98,7 @@ jobs:
   lockfile-audit:
     name: Lockfile audit (OSV)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -124,10 +129,11 @@ jobs:
   pip-legacy-setuptools:
     name: pip install (setuptools 68, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v4.2.2

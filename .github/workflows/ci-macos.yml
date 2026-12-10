@@ -1,0 +1,149 @@
+name: CI (macOS)
+
+# The macOS half of ci.yml. GitHub's hosted macOS arm64 pool is often out
+# of capacity, and a job it never picks up is cancelled after about 15
+# minutes. On every pull request that made CI red and made the plai review
+# gate fail. These jobs cover the Homebrew-class Mac install, so pull
+# requests run them only when packaging changes. Every change is still
+# covered by the nightly run and by pushes to main that touch packaging.
+#
+# Labels are pinned so a new macOS release does not land mid-sprint.
+# macos-26-intel is a separate x64 pool. The packaging checks here do not
+# depend on CPU architecture.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - pyproject.toml
+      - uv.lock
+      - MANIFEST.in
+      - plaibook/hashed/**
+      - scripts/legacy-setuptools-requirements.txt
+      - .github/workflows/ci-macos.yml
+  pull_request:
+    branches: [main]
+    paths:
+      - pyproject.toml
+      - uv.lock
+      - MANIFEST.in
+      - plaibook/hashed/**
+      - scripts/legacy-setuptools-requirements.txt
+      - .github/workflows/ci-macos.yml
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-macos-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: "Test (Python ${{ matrix.python-version }}, ${{ matrix.os }})"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Homebrew-class Mac install is Python 3.10 + old setuptools.
+          - os: macos-26-intel
+            python-version: "3.10"
+          - os: macos-26
+            python-version: "3.13"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v4.2.2
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Set up Python ${{ matrix.python-version }}
+        run: uv python install ${{ matrix.python-version }}
+
+      - name: Install dependencies with lockfile
+        run: uv sync --locked --extra dev --python ${{ matrix.python-version }}
+
+      - name: Run ruff lint check
+        run: uv run --python ${{ matrix.python-version }} ruff check .
+
+      - name: Cache Ansible collections
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ runner.temp }}/plaibook-collections
+          key: collections-${{ runner.os }}-${{ hashFiles('collections-requirements.yml', 'scripts/ci-install-collections.py', 'plaibook/collections.py') }}
+
+      - name: Install required collections
+        env:
+          GIT_TERMINAL_PROMPT: "0"
+          GITHUB_TOKEN: ${{ github.token }}
+          PLAIBOOK_COLLECTIONS_DEST: ${{ runner.temp }}/plaibook-collections
+        run: |
+          dest="${PLAIBOOK_COLLECTIONS_DEST}"
+          mkdir -p "$dest"
+          echo "ANSIBLE_COLLECTIONS_PATH=${dest}" >> "$GITHUB_ENV"
+          uv run --python "${{ matrix.python-version }}" python scripts/ci-install-collections.py
+
+      - name: Check playbook syntax
+        env:
+          ANSIBLE_COLLECTIONS_PATH: ${{ runner.temp }}/plaibook-collections
+        run: uv run --python ${{ matrix.python-version }} ansible-playbook review.yml --syntax-check
+
+      - name: Run pytest test suite
+        env:
+          ANSIBLE_COLLECTIONS_PATH: ${{ runner.temp }}/plaibook-collections
+        run: uv run --python ${{ matrix.python-version }} pytest -v --tb=short
+
+      - name: Run offline Ansible playbook tests
+        env:
+          ANSIBLE_COLLECTIONS_PATH: ${{ runner.temp }}/plaibook-collections
+        run: uv run --python ${{ matrix.python-version }} ./scripts/run_playbook_tests.sh
+
+  # Homebrew Python 3.10 pip often drives setuptools 68 in-process
+  # (--no-build-isolation). SPDX license = "Apache-2.0" fails that
+  # backend before requires-python is even checked.
+  pip-legacy-setuptools:
+    name: pip install (setuptools 68, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v4.2.2
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+
+      - name: Set up Python 3.10
+        run: uv python install 3.10
+
+      - name: pip install . with setuptools 68 and no build isolation
+        run: |
+          uv venv --python 3.10 .venv-legacy
+          # --no-config: tool.uv constraint-dependencies are ranges. This
+          # job only installs the hashed setuptools pin.
+          uv pip install --python .venv-legacy/bin/python --require-hashes --no-config \
+            -r scripts/legacy-setuptools-requirements.txt
+          # This job proves the setuptools 68 backend can build plaibook.
+          # Do not resolve pyproject dependencies here (unhashed). Runtime
+          # deps are locked in uv.lock and audited by lockfile-audit.
+          .venv-legacy/bin/python -m pip install . --no-build-isolation --no-deps
+          test -x .venv-legacy/bin/plai
+          .venv-legacy/bin/python -c "from importlib.metadata import version; print(version('plaibook'))"
+
+      # publish.yml builds the wheel from the sdist. A file the wheel
+      # vendors but MANIFEST.in leaves out only fails that way.
+      - name: Build the sdist and a wheel from it, as publish.yml does
+        run: |
+          uv build --out-dir dist-check
+          unzip -l dist-check/*.whl | grep -q "plaibook/share/skills/ansible-plaibook-review/SKILL.md"
