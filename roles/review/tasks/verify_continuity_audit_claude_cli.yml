@@ -52,6 +52,7 @@
   ansible.builtin.set_fact:
     _continuity_audit_resolved_model: "{{ _continuity_audit_claude_cli_result.resolved_model }}"
     _continuity_audit_usage_normalized: "{{ _continuity_audit_claude_cli_result.usage_normalized }}"
+    _continuity_audit_observed_cost_usd: "{{ _continuity_audit_claude_cli_result.cost_usd | default(none) }}"
     # Same `| default({})` on .structured itself, not just the final
     # attribute, as the Gemini branch above -- structured is absent
     # entirely when the model declines the tool call.
