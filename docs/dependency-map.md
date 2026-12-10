@@ -166,17 +166,18 @@ are not plaibook dependencies.
 | Id | What | SHA | Where |
 |---|---|---|---|
 | `review.caller` | `plai-review.yml` calls the reusable workflow | `8cbb491fab6e395d56ec47ba264687af9ce58269` | `.github/workflows/plai-review.yml` `uses:` |
-| `review.checkout` | Both checkouts inside the reusable workflow | `ecddb46bd50cdb5d33baddf21fabb6a5e89d756e` | `.github/workflows/plai-review-run.yml` `ref:` |
+| `review.checkout` | Both checkouts inside the reusable workflow | `efe722fd7013e48502847cc8cb583bfad77ffa0e` | `.github/workflows/plai-review-run.yml` `ref:` |
 
 Move `review.checkout` first. Then set `review.caller` to the commit
 that contains those checkout refs. The caller file on the default
 branch is the one `pull_request_target` runs. Do not point the caller
 at a commit whose workflow still checks out the previous tree.
-`ecddb46bd50cdb5d33baddf21fabb6a5e89d756e` is release v0.1.33.
-`review.caller` is `8cbb491fab6e395d56ec47ba264687af9ce58269`.
-That commit contains these checkout refs, so the called workflow
-checks out `ecddb46`. It is not `ecddb46` itself: that tree's
-workflow file still checks out the previous `review.checkout` tree.
+`efe722fd7013e48502847cc8cb583bfad77ffa0e` is the merge of the
+review gate fix that ignores the review workflow's own empty suite.
+`review.caller` is still `8cbb491fab6e395d56ec47ba264687af9ce58269`,
+whose workflow file checks out the previous tree, `ecddb46` (release
+v0.1.33). The called workflow checks out `efe722f` only after the
+caller moves to the merge of this checkout change.
 
 ## CI edges
 
