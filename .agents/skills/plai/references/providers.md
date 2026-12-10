@@ -10,8 +10,8 @@ Read these top-level fields from the `--json` output:
 - `cost_usd`: cost in US dollars. `0` with `cache_hit: true` means no model ran.
 - `cost_basis`: `api_equivalent` for `claude_cli`, which means the API price of
   the calls, not a bill. Say so when you report it.
-- `unpriced_models`: models with no price on file. A `cost_usd` that leaves them
-  out is too low; name them.
+- `unpriced_models`: models with no price on file. `cost_usd` leaves out their
+  calls that report no cost of their own, so it is too low; name them.
 - `total_input_tokens`, `total_output_tokens`: tokens. Add
   `total_cache_write_tokens` and `total_cache_read_tokens` for prompt-cache use.
 

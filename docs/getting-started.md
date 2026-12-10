@@ -253,8 +253,9 @@ Every run writes one predictable file, overwritten each run:
 `cost_basis` is `api_equivalent` for `agent_family=claude_cli`. The
 figure is what the calls would cost on the API, as the Agent SDK
 reports it; the Claude subscription is not billed per call. The footer
-says so. `unpriced_models` lists any model with no price on file; its
-calls add nothing to `cost_usd`, and the footer names them.
+says so. `unpriced_models` lists any model with no price on file. Its
+calls that report no cost of their own add nothing to `cost_usd`, and
+the footer names those models.
 
 If more than one session might be reviewing at the same time, don't
 trust this shared path. `plai review --json` already prints the

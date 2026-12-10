@@ -207,12 +207,22 @@ def test_a_missing_or_bad_observed_cost_falls_back_to_the_rate_table():
 def test_the_role_prices_the_claude_5_models_from_the_published_table():
     defaults = Path(__file__).resolve().parent.parent / "roles" / "review" / "defaults" / "main.yml"
     pricing = yaml.safe_load(defaults.read_text(encoding="utf-8"))["agent_pricing"]
-    assert pricing["claude-opus-5-5"] == {
-        "input_per_million": 4.0,
-        "output_per_million": 20.0,
-        "cache_write_per_million": 5.0,
-        "cache_read_per_million": 0.2,
+    # (input, 5-minute cache write, cache read, output) per million tokens,
+    # as https://platform.claude.com/docs/en/about-claude/pricing lists them.
+    published = {
+        "claude-opus-5-5": (4.0, 5.0, 0.2, 20.0),
+        "claude-opus-5": (5.0, 6.25, 0.5, 25.0),
+        "claude-sonnet-5-5": (2.0, 2.5, 0.1, 10.0),
+        "claude-sonnet-5": (2.0, 2.5, 0.2, 10.0),
+        "claude-fable-5-2": (8.0, 10.0, 0.2, 40.0),
     }
+    for model, (inp, write, read, out) in published.items():
+        assert pricing[model] == {
+            "input_per_million": inp,
+            "output_per_million": out,
+            "cache_write_per_million": write,
+            "cache_read_per_million": read,
+        }, model
     assert "claude-haiku-5-5" not in pricing
 
 

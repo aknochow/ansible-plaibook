@@ -17,7 +17,7 @@ Top level:
 | `effort` | Reasoning effort used. |
 | `cost_usd` | Cost of this run in US dollars. |
 | `cost_basis` | `api`: priced at API rates. `api_equivalent` (`claude_cli`): what the calls would cost on the API; the subscription is not billed per call. |
-| `unpriced_models` | Models with no price on file. Their calls add nothing to `cost_usd`. |
+| `unpriced_models` | Models with no price on file. Their calls that report no cost of their own add nothing to `cost_usd`. |
 | `total_input_tokens`, `total_output_tokens`, `total_thinking_tokens` | Token counts. |
 | `total_cache_write_tokens`, `total_cache_read_tokens` | Prompt-cache token counts. A cached prompt can leave `total_input_tokens` near zero. |
 | `agents_dispatched` | Number of model calls. |
