@@ -105,10 +105,10 @@ jobs:
             --tag plaibook-ee:smoke \
             --context "$RUNNER_TEMP/ee-context" \
             --file execution-environment.yml \
-            --extra-build-cli-args "--platform linux/${{ matrix.arch }}"
+            --extra-build-cli-args "--platform linux/${{ matrix.arch }} --label org.opencontainers.image.revision=${{ github.sha }}"
 
       - name: Smoke test
-        run: python3 scripts/ee_smoke.py --image plaibook-ee:smoke
+        run: python3 scripts/ee_smoke.py --image plaibook-ee:smoke --revision "$GITHUB_SHA"
 
       - name: Save image archive
         run: podman save --format docker-archive -o "$RUNNER_TEMP/plaibook-ee.tar" plaibook-ee:smoke
@@ -299,4 +299,4 @@ jobs:
         run: |
           set -euo pipefail
           podman pull "${IMAGE}:${TAG}"
-          python3 scripts/ee_smoke.py --image "${IMAGE}:${TAG}"
+          python3 scripts/ee_smoke.py --image "${IMAGE}:${TAG}" --revision "$GITHUB_SHA"
