@@ -342,9 +342,9 @@ google-auth==2.58.0 \
 google-genai==2.27.0 ; python_full_version < '3.11' \
     --hash=sha256:44940e99d5d49432bb5e4fe3bd8ac9906e75162d051ca74af63b733fb5632382 \
     --hash=sha256:7827330be282b3337c220f5d90c501b316c1ca0ee89358afb15f673dfcdab4fb
-google-genai==3.6.1 ; python_full_version >= '3.11' \
-    --hash=sha256:4b35064da644f61d7e5f6c0e9406bf63b945e7e96b4af18cadb3371cbc3acf74 \
-    --hash=sha256:dfd4120a15ba5aff6a3de8a85d76e1d5d0af65c70a54c459b1c5e76f503e46e7
+google-genai==3.7.0 ; python_full_version >= '3.11' \
+    --hash=sha256:8f445472589610ee47dbb59f8dc27b43a5dcb14940053f3d393662c8f2d0ea09 \
+    --hash=sha256:a376900506b6482b25ef9c30b83106c3bdb89bdeaea27f580af635b310df4319
 h11==0.16.0 ; python_full_version < '3.11' or sys_platform != 'emscripten' \
     --hash=sha256:4e35b956cf45792e4caa5885e69fba00bdbc6ffafbfa020300e549b208ee5ff1 \
     --hash=sha256:63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86
