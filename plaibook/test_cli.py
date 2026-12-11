@@ -2536,6 +2536,29 @@ def test_pretty_strips_ansi_from_findings_and_report():
     assert "RED" in pretty
 
 
+def test_footer_labels_a_subscription_cost_and_names_unpriced_models():
+    pretty = format_pretty(
+        {
+            "status": "ok",
+            "cost_usd": 0.29,
+            "cost_basis": "api_equivalent",
+            "unpriced_models": ["claude-haiku-5-5"],
+            "targets": [],
+        }
+    )
+    assert (
+        "cost: $0.2900 (API-equivalent, not billed on the subscription; "
+        "no price on file for claude-haiku-5-5)"
+    ) in pretty
+
+
+def test_footer_keeps_a_plain_api_cost_unlabelled():
+    pretty = format_pretty(
+        {"status": "ok", "cost_usd": 0.0015, "cost_basis": "api", "unpriced_models": [], "targets": []}
+    )
+    assert "  cost: $0.0015\n" in pretty + "\n"
+
+
 def test_pretty_collapses_newlines_in_single_line_fields():
     pretty = format_pretty(
         {

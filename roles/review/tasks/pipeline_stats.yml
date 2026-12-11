@@ -90,7 +90,8 @@
         'Total cache-write tokens: ' + (pipeline_total_cache_write_tokens | int | string),
         'Total cache-read tokens: ' + (pipeline_total_cache_read_tokens | int | string),
         'Total thinking tokens: ' + (pipeline_total_thinking_tokens | int | string),
-        'Estimated cost: $' + ('%.4f' | format(pipeline_call_costs | map('float') | sum)),
+        'Estimated cost: $' + ('%.4f' | format(pipeline_call_costs | map('float') | sum))
+          + (' (API-equivalent; the subscription is not billed per call)' if agent_family | default('') == 'claude_cli' else ''),
       ] + ([
         'WARNING: no pricing data on file for: ' + (pipeline_unpriced_models | join(', ')) + ' — those calls are excluded from the cost estimate'
       ] if pipeline_unpriced_models else []) }}

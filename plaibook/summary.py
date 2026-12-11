@@ -417,17 +417,39 @@ def _provider_line(document: dict[str, Any]) -> str:
     return f"  provider: {' · '.join(parts)}" if parts else ""
 
 
+def _cost_line(document: dict[str, Any]) -> str:
+    """The cost, what it means on a subscription, and any model with no price.
+
+    A claude_cli run reports what its calls would cost on the API; the
+    subscription is not billed per call. A model with no price on file
+    adds nothing to the figure, so the line names it instead of letting
+    $0.0000 read as free.
+    """
+    cost = document.get("cost_usd")
+    if cost is None or cost == "":
+        return ""
+    try:
+        text = f"${float(cost):.4f}"
+    except (TypeError, ValueError):
+        return f"  cost: {sanitize_display_line(cost)}"
+    notes: list[str] = []
+    if document.get("cost_basis") == "api_equivalent":
+        notes.append("API-equivalent, not billed on the subscription")
+    unpriced = document.get("unpriced_models")
+    if isinstance(unpriced, list) and unpriced:
+        names = ", ".join(sanitize_display_line(model) for model in unpriced)
+        notes.append(f"no price on file for {names}")
+    return f"  cost: {text} ({'; '.join(notes)})" if notes else f"  cost: {text}"
+
+
 def _footer(document: dict[str, Any], targets: list[dict[str, Any]] | None = None) -> list[str]:
     lines: list[str] = [version_text()]
     provider = _provider_line(document)
     if provider:
         lines.append(provider)
-    cost = document.get("cost_usd")
-    if cost is not None and cost != "":
-        try:
-            lines.append(f"  cost: ${float(cost):.4f}")
-        except (TypeError, ValueError):
-            lines.append(f"  cost: {sanitize_display_line(cost)}")
+    cost_line = _cost_line(document)
+    if cost_line:
+        lines.append(cost_line)
     path = document.get("last_run_path")
     if path:
         lines.append(f"  last_run: {sanitize_display_line(path)}")

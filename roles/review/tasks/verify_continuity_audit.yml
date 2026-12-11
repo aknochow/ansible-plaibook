@@ -243,7 +243,9 @@
     pipeline_agent_calls: >-
       {{ pipeline_agent_calls + [{
            'target': review_org_repo + '#' + review_number, 'lens': 'verify-continuity-audit',
-           'model': _continuity_audit_resolved_model, 'usage': _continuity_audit_usage_normalized
+           'model': _continuity_audit_resolved_model, 'usage': _continuity_audit_usage_normalized,
+           'observed_cost_usd': (_continuity_audit_observed_cost_usd | default(none))
+                                if agent_family == 'claude_cli' else none
          }] }}
 
 # Same "schema required isn't a compliance guarantee" defensive
