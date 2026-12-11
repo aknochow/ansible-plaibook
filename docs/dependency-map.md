@@ -101,10 +101,10 @@ head start.
 
 | Id | Package | Collection range | Plaibook range | Hashed install | Hashed file |
 |---|---|---|---|---|---|
-| `sdk.anthropic` | anthropic | `anthropic[vertex]>=0.84.0` | same floor, via the collection | `anthropic==2.14.0` | `plaibook/hashed/claude-requirements.txt` |
-| `sdk.claude-agent` | claude-agent-sdk | `claude-agent-sdk>=0.2.144` | same floor, via the collection | `claude-agent-sdk==0.2.189` | `plaibook/hashed/claude-requirements.txt` |
-| `sdk.gemini` | google-genai | `google-genai>=1.0.0` | same floor, via the collection | `google-genai==3.6.1` on Python 3.11+, `google-genai==2.27.0` on 3.10 | `plaibook/hashed/gemini-requirements.txt` |
-| `sdk.openai` | openai | `openai>=1.58.0` | same floor, via the collection | `openai==3.60.0` | `plaibook/hashed/openai-requirements.txt` |
+| `sdk.anthropic` | anthropic | `anthropic[vertex]>=0.84.0` | same floor, via the collection | `anthropic==2.17.0` | `plaibook/hashed/claude-requirements.txt` |
+| `sdk.claude-agent` | claude-agent-sdk | `claude-agent-sdk>=0.2.144` | same floor, via the collection | `claude-agent-sdk==0.2.190` | `plaibook/hashed/claude-requirements.txt` |
+| `sdk.gemini` | google-genai | `google-genai>=1.0.0` | same floor, via the collection | `google-genai==3.7.0` on Python 3.11+, `google-genai==2.27.0` on 3.10 | `plaibook/hashed/gemini-requirements.txt` |
+| `sdk.openai` | openai | `openai>=1.58.0` | same floor, via the collection | `openai==3.65.0` | `plaibook/hashed/openai-requirements.txt` |
 | `sdk.openshell` | openshell | `openshell>=0.1.3,<0.2` | `openshell>=0.1.3,<0.2` in `pyproject.toml` and `plaibook/openshell_sdk.py` | `openshell==0.1.11` | `plaibook/hashed/openshell-requirements.txt` |
 
 Direct inputs for the hashed files are `plaibook/hashed/*.in`.
@@ -144,10 +144,10 @@ compares the two files and `uv.lock`.
 
 | Package | Image pin | Runtime hashed install |
 |---|---|---|
-| anthropic | `anthropic[vertex]==2.14.0` | `anthropic==2.14.0` |
-| claude-agent-sdk | `claude-agent-sdk==0.2.189` | `claude-agent-sdk==0.2.189` |
-| google-genai | `google-genai==3.6.1` | `google-genai==3.6.1` (2.27.0 on Python 3.10) |
-| openai | `openai==3.60.0` | `openai==3.60.0` |
+| anthropic | `anthropic[vertex]==2.17.0` | `anthropic==2.17.0` |
+| claude-agent-sdk | `claude-agent-sdk==0.2.190` | `claude-agent-sdk==0.2.190` |
+| google-genai | `google-genai==3.7.0` | `google-genai==3.7.0` (2.27.0 on Python 3.10) |
+| openai | `openai==3.65.0` | `openai==3.65.0` |
 | xai-sdk | `xai-sdk==1.21.0` | `xai-sdk==1.21.0` |
 | openshell | `openshell==0.1.11` | `openshell==0.1.11` |
 
@@ -166,17 +166,18 @@ are not plaibook dependencies.
 | Id | What | SHA | Where |
 |---|---|---|---|
 | `review.caller` | `plai-review.yml` calls the reusable workflow | `8cbb491fab6e395d56ec47ba264687af9ce58269` | `.github/workflows/plai-review.yml` `uses:` |
-| `review.checkout` | Both checkouts inside the reusable workflow | `ecddb46bd50cdb5d33baddf21fabb6a5e89d756e` | `.github/workflows/plai-review-run.yml` `ref:` |
+| `review.checkout` | Both checkouts inside the reusable workflow | `efe722fd7013e48502847cc8cb583bfad77ffa0e` | `.github/workflows/plai-review-run.yml` `ref:` |
 
 Move `review.checkout` first. Then set `review.caller` to the commit
 that contains those checkout refs. The caller file on the default
 branch is the one `pull_request_target` runs. Do not point the caller
 at a commit whose workflow still checks out the previous tree.
-`ecddb46bd50cdb5d33baddf21fabb6a5e89d756e` is release v0.1.33.
-`review.caller` is `8cbb491fab6e395d56ec47ba264687af9ce58269`.
-That commit contains these checkout refs, so the called workflow
-checks out `ecddb46`. It is not `ecddb46` itself: that tree's
-workflow file still checks out the previous `review.checkout` tree.
+`efe722fd7013e48502847cc8cb583bfad77ffa0e` is the merge of the
+review gate fix that ignores the review workflow's own empty suite.
+`review.caller` is still `8cbb491fab6e395d56ec47ba264687af9ce58269`,
+whose workflow file checks out the previous tree, `ecddb46` (release
+v0.1.33). The called workflow checks out `efe722f` only after the
+caller moves to the merge of this checkout change.
 
 ## CI edges
 
