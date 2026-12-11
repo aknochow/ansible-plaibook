@@ -159,6 +159,14 @@ def test_reusable_workflow_permissions_and_pins():
     assert "plaibook_dispatch_token" not in lowered
 
 
+def test_dependabot_leaves_the_caller_pin_to_move_review_pin():
+    document = _load(ROOT / ".github" / "dependabot.yml")
+    actions = next(item for item in document["updates"] if item["package-ecosystem"] == "github-actions")
+    ignored = {item["dependency-name"] for item in actions.get("ignore", [])}
+    caller = _load(CALLER)["jobs"]["review"]["uses"].partition("@")[0]
+    assert caller in ignored
+
+
 def test_caller_does_not_pin_a_floating_secret_ref():
     text = CALLER.read_text(encoding="utf-8")
     document = _load(CALLER)
@@ -174,7 +182,7 @@ def test_caller_does_not_pin_a_floating_secret_ref():
     assert "environment" not in job
     pinned = (
         "aknochow/ansible-plaibook/.github/workflows/plai-review-run.yml"
-        "@8cbb491fab6e395d56ec47ba264687af9ce58269"
+        "@0ec61fb85b0ed4c009ebcf380bff481f2db27494"
     )
     assert job["uses"] == pinned
     assert job["with"] == {"use_sandbox": "${{ github.event_name != 'workflow_dispatch' || inputs.use_sandbox }}"}
