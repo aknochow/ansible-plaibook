@@ -14,6 +14,10 @@ Read these top-level fields from the `--json` output:
   calls that report no cost of their own, so it is too low; name them.
 - `total_input_tokens`, `total_output_tokens`: tokens. Add
   `total_cache_write_tokens` and `total_cache_read_tokens` for prompt-cache use.
+- `rate_limit` (`claude_cli` only): the last subscription limit event, with
+  `rate_limit_type` (the window), `status`, `utilization` (0 to 1, often
+  `null`) and `resets_at` (Unix time). `status: rejected` means the limit
+  was reached; tell the user the reset time.
 
 Report them as: provider, model, cost. Example:
 `openai, gpt-6-luna, $0.0055`.
@@ -26,7 +30,13 @@ Report them as: provider, model, cost. Example:
 | `xai` | `GROK_API_KEY` | Deeper, costs more. |
 | `gemini` | `GEMINI_API_KEY` or Vertex | |
 | `claude` | `ANTHROPIC_API_KEY` or Vertex | |
-| `claude_cli` | the local `claude` CLI login | Uses the user's Claude subscription. Use only when the user asks. |
+| `claude_cli` | the user's own Claude Code login | Uses the user's Claude subscription. Use only when the user asks. |
+
+`claude_cli` is for the user's own reviews only. For anyone else, and for
+CI shared across repositories or contributors, use `claude` with an API
+key. plaibook never stores or forwards the login token; the Claude Code
+binary reads it. The provider prompt cannot see a keychain login, so pass
+`-e agent_family=claude_cli` for a run.
 
 Never print, echo or log a key. Check that a key is set with
 `test -n "$NAME" && echo set`, never by printing it.

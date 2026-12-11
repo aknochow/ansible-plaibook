@@ -246,7 +246,10 @@ Every run writes one predictable file, overwritten each run:
   "total_cache_read_tokens": 0,
   "cost_basis": "api",
   "unpriced_models": [],
-  "agents_dispatched": 3
+  "agents_dispatched": 3,
+  "explore_tool_calls": 6,
+  "verify_tool_calls": 4,
+  "rate_limit": null
 }
 ```
 
@@ -256,6 +259,14 @@ reports it; the Claude subscription is not billed per call. The footer
 says so. `unpriced_models` lists any model with no price on file. Its
 calls that report no cost of their own add nothing to `cost_usd`, and
 the footer names those models.
+
+`explore_tool_calls` and `verify_tool_calls` count the file reads and
+searches the explore and verify agents made, including the ones a
+`claude_cli` agent runs inside the SDK. `rate_limit` is the last
+subscription limit event a `claude_cli` run saw: its window
+(`rate_limit_type`), `status`, `utilization` (0 to 1, often `null`) and
+`resets_at` (Unix time). It is `null` for every other family. The footer
+prints it as a `quota:` line.
 
 If more than one session might be reviewing at the same time, don't
 trust this shared path. `plai review --json` already prints the

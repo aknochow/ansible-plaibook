@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
+from datetime import datetime
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -442,6 +443,43 @@ def _cost_line(document: dict[str, Any]) -> str:
     return f"  cost: {text} ({'; '.join(notes)})" if notes else f"  cost: {text}"
 
 
+_RATE_LIMIT_STATUS_TEXT = {
+    "allowed": "within the limit",
+    "allowed_warning": "near the limit",
+    "rejected": "limit reached",
+}
+
+
+def _quota_line(document: dict[str, Any]) -> str:
+    """The last subscription rate-limit event a claude_cli run saw.
+
+    The CLI sends one at the start of a call and when the status changes,
+    so a missing utilization is common: the line then gives the window
+    and reset time only. Other families have no event, and no line.
+    """
+    event = document.get("rate_limit")
+    if not isinstance(event, dict) or not event:
+        return ""
+    parts: list[str] = []
+    window = event.get("rate_limit_type")
+    parts.append(f"{sanitize_display_line(window)} window" if window else "limit window")
+    status = event.get("status")
+    if status:
+        parts.append(_RATE_LIMIT_STATUS_TEXT.get(status) or sanitize_display_line(status))
+    utilization = event.get("utilization")
+    if isinstance(utilization, (int, float)) and not isinstance(utilization, bool):
+        parts.append(f"{utilization * 100:.0f}% used")
+    resets_at = event.get("resets_at")
+    if isinstance(resets_at, int) and not isinstance(resets_at, bool) and resets_at > 0:
+        try:
+            when = datetime.fromtimestamp(resets_at).astimezone()
+        except (OverflowError, OSError, ValueError):
+            when = None
+        if when is not None:
+            parts.append(f"resets {when.strftime('%Y-%m-%d %H:%M %Z')}")
+    return "  quota: " + ", ".join(parts)
+
+
 def _footer(document: dict[str, Any], targets: list[dict[str, Any]] | None = None) -> list[str]:
     lines: list[str] = [version_text()]
     provider = _provider_line(document)
@@ -450,6 +488,9 @@ def _footer(document: dict[str, Any], targets: list[dict[str, Any]] | None = Non
     cost_line = _cost_line(document)
     if cost_line:
         lines.append(cost_line)
+    quota_line = _quota_line(document)
+    if quota_line:
+        lines.append(quota_line)
     path = document.get("last_run_path")
     if path:
         lines.append(f"  last_run: {sanitize_display_line(path)}")

@@ -21,6 +21,8 @@ Top level:
 | `total_input_tokens`, `total_output_tokens`, `total_thinking_tokens` | Token counts. |
 | `total_cache_write_tokens`, `total_cache_read_tokens` | Prompt-cache token counts. A cached prompt can leave `total_input_tokens` near zero. |
 | `agents_dispatched` | Number of model calls. |
+| `explore_tool_calls`, `verify_tool_calls` | File reads and searches the explore and verify agents made. |
+| `rate_limit` | `claude_cli` only, else `null`: the last subscription limit event. `rate_limit_type` is the window, `status` is `allowed`, `allowed_warning` or `rejected`, `utilization` is 0 to 1 or `null`, `resets_at` is Unix time. |
 | `duration_seconds` | Wall time. |
 | `last_run_path` | This run's own file, `~/.cache/ansible-plaibook/last_run.<run_id>.json`. |
 | `targets` | One entry per reviewed PR, MR, commit or range. |

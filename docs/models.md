@@ -127,9 +127,43 @@ review_gemini_thinking_level: high
 | Lenses and explore | `review_agent_model`, default `claude-opus-4-6` | None. Extended thinking is not enabled on this path. |
 | Verify and the continuity audit | `review_verify_model`, default `claude-haiku-4-5` | None. |
 
-`agent_family: claude_cli` runs the local `claude` CLI on your
-subscription instead of the API. Its effort is `review_claude_cli_effort`,
-default `high`, and it applies to the continuity audit too.
+## Your own Claude Code login (`agent_family: claude_cli`)
+
+`claude_cli` runs Claude Code through the Claude Agent SDK, signed in with
+your own Claude Code login, instead of an API key. It is for your own
+reviews, on your own machine or in CI on your own repositories with your
+own token.
+
+- **Anyone else, and shared CI, use an API key.** Give other people, and a
+  CI secret shared across repositories or contributors, `agent_family:
+  claude` with `ANTHROPIC_API_KEY` or Vertex. A Claude Code login is tied
+  to the person who signed in.
+- **plaibook never stores, copies or forwards your token.** It does not
+  read your login. The SDK starts the Claude Code binary with your
+  environment, and that binary reads your keychain login or
+  `CLAUDE_CODE_OAUTH_TOKEN` itself. plaibook clears `ANTHROPIC_API_KEY`
+  for these calls, so an API key in your shell cannot bill them.
+- **Choose it explicitly.** The provider prompt only suggests `claude_cli`
+  when `CLAUDE_CODE_OAUTH_TOKEN` is set; it cannot see a keychain login.
+  Set `agent_family: claude_cli` in `~/.config/ansible-plaibook/vars.yml`,
+  or pass `-e agent_family=claude_cli` for one run.
+  `--provider claude_cli` also works, but it saves `claude_cli` as your
+  default in `vars.yml`.
+- **Usage limits.** Calls count against your plan's five-hour and weekly
+  limits, which the Claude apps share. A review that reaches a limit stops
+  with one line naming the window and reset time, and calls no other
+  provider. The footer's `quota:` line shows the last limit event the run
+  saw.
+- **Cost.** `cost_usd` is what the calls would cost on the API
+  (`cost_basis: api_equivalent`). Your subscription is not billed per call.
+- **Thinking tokens.** The SDK counts thinking as output, so
+  `total_thinking_tokens` stays `0`.
+
+Its effort is `review_claude_cli_effort`, default `high`, and it applies to
+the continuity audit too. The model variables are
+`review_claude_cli_model`, `review_explore_claude_cli_model` and
+`review_verify_claude_cli_model`. Each is unset by default, so each step
+uses the CLI's default model for your plan.
 
 ## Check what a run used
 

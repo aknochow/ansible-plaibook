@@ -8,6 +8,15 @@
 #   claude_cli_call_label   which call this was, for the message
 #   claude_cli_reraise      true in a rescue: re-raise any other failure
 
+# The footer and last_run report the latest event: its window,
+# utilization and reset time. The CLI sends one at the start of a call
+# and when the status changes; a call that sent none leaves the
+# previous one in place.
+- name: "Claude CLI: keep the latest rate-limit event ({{ claude_cli_call_label }})"
+  when: claude_cli_call_result.rate_limit | default(none, true) is mapping
+  ansible.builtin.set_fact:
+    pipeline_claude_cli_rate_limit: "{{ claude_cli_call_result.rate_limit }}"
+
 - name: "Claude CLI: stop on a subscription usage limit ({{ claude_cli_call_label }})"
   when: claude_cli_call_result.limit_reached | default(false) | bool
   vars:
