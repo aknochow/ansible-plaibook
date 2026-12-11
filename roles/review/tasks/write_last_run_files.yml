@@ -60,6 +60,10 @@
         'effort': review_run_effort | default(''),
         'models': pipeline_agent_calls | default([]) | map(attribute='model') | list | select | list | unique | list,
         'total_thinking_tokens': pipeline_total_thinking_tokens | default(0) | int,
+        'total_cache_write_tokens': pipeline_total_cache_write_tokens | default(0) | int,
+        'total_cache_read_tokens': pipeline_total_cache_read_tokens | default(0) | int,
+        'cost_basis': 'api_equivalent' if _last_run_agent_family == 'claude_cli' else 'api',
+        'unpriced_models': pipeline_unpriced_models | default([]),
         'agents_dispatched': pipeline_agent_calls | default([]) | length,
         'guardian_scan_available': guardian_scan_available | default(false) | bool,
         'guardian_forced_needs_changes': guardian_forced_needs_changes | default(false) | bool,
@@ -195,7 +199,10 @@
         'input_tokens': pipeline_total_input_tokens | default(0) | int,
         'output_tokens': pipeline_total_output_tokens | default(0) | int,
         'thinking_tokens': pipeline_total_thinking_tokens | default(0) | int,
+        'cache_write_tokens': pipeline_total_cache_write_tokens | default(0) | int,
+        'cache_read_tokens': pipeline_total_cache_read_tokens | default(0) | int,
         'cost_usd': (pipeline_call_costs | default([]) | map('float') | sum) | round(6),
+        'cost_basis': 'api_equivalent' if _last_run_agent_family == 'claude_cli' else 'api',
         'guardian_scan_available': guardian_scan_available | default(false) | bool
       } | to_json }}
   # A real O_APPEND write, NOT lineinfile. lineinfile reads the file,

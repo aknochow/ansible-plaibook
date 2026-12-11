@@ -10,7 +10,10 @@ tolerates it. See compute_pipeline_cost.py's own module docstring.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
+import yaml
 from compute_pipeline_cost import (
     ActionModule,
     MissingModelError,
@@ -179,6 +182,48 @@ def test_xai_tick_cost_replaces_the_rate_table():
     result = compute_pipeline_cost(calls, PRICING_TABLE)
     assert result["call_costs"] == [0.385]
     assert result["unpriced_models"] == []
+
+
+def test_observed_cost_replaces_the_rate_table_and_prices_an_unknown_model():
+    calls = [
+        {"model": "claude-opus-5-5", "usage": dict(_EMPTY_USAGE, input_tokens=1_000_000), "observed_cost_usd": 0.29},
+        {"model": "claude-made-up-9", "usage": dict(_EMPTY_USAGE), "observed_cost_usd": "0.05"},
+    ]
+    result = compute_pipeline_cost(calls, {"claude-opus-5-5": {"input_per_million": 4.0}})
+    assert result["call_costs"] == [0.29, 0.05]
+    assert result["unpriced_models"] == []
+
+
+def test_a_missing_or_bad_observed_cost_falls_back_to_the_rate_table():
+    table = {"claude-opus-5-5": {"input_per_million": 4.0}}
+    for bad in (None, "", "None", "nan", "inf", -1, 0, 0.0, True):
+        calls = [{"model": "claude-opus-5-5", "usage": dict(_EMPTY_USAGE, input_tokens=1_000_000), "observed_cost_usd": bad}]
+        result = compute_pipeline_cost(calls, table)
+        assert result["call_costs"] == [4.0], bad
+    calls = [{"model": "claude-made-up-9", "usage": dict(_EMPTY_USAGE), "observed_cost_usd": None}]
+    assert compute_pipeline_cost(calls, table)["unpriced_models"] == ["claude-made-up-9"]
+
+
+def test_the_role_prices_the_claude_5_models_from_the_published_table():
+    defaults = Path(__file__).resolve().parent.parent / "roles" / "review" / "defaults" / "main.yml"
+    pricing = yaml.safe_load(defaults.read_text(encoding="utf-8"))["agent_pricing"]
+    # (input, 5-minute cache write, cache read, output) per million tokens,
+    # as https://platform.claude.com/docs/en/about-claude/pricing lists them.
+    published = {
+        "claude-opus-5-5": (4.0, 5.0, 0.2, 20.0),
+        "claude-opus-5": (5.0, 6.25, 0.5, 25.0),
+        "claude-sonnet-5-5": (2.0, 2.5, 0.1, 10.0),
+        "claude-sonnet-5": (2.0, 2.5, 0.2, 10.0),
+        "claude-fable-5-2": (8.0, 10.0, 0.2, 40.0),
+    }
+    for model, (inp, write, read, out) in published.items():
+        assert pricing[model] == {
+            "input_per_million": inp,
+            "output_per_million": out,
+            "cache_write_per_million": write,
+            "cache_read_per_million": read,
+        }, model
+    assert "claude-haiku-5-5" not in pricing
 
 
 # --- ActionModule wiring smoke test (see filter_self_refuted_findings's

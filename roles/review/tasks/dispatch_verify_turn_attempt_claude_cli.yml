@@ -174,6 +174,7 @@
            'target': review_org_repo + '#' + review_number, 'lens': 'verify',
            'model': _claude_cli_verify_raw.resolved_model,
            'usage': _claude_cli_verify_raw.usage_normalized,
+           'observed_cost_usd': _claude_cli_verify_raw.cost_usd | default(none),
            'attempt': verify_attempt_number | default(1)
          }] }}
 
