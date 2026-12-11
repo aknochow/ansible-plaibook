@@ -9,6 +9,11 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # plai-review.yml calls this repository's own reusable workflow at a
+    # full SHA. That pin moves only after review.checkout has moved and
+    # merged (scripts/move_review_pin.py), so Dependabot must not bump it.
+    ignore:
+      - dependency-name: "aknochow/ansible-plaibook/.github/workflows/plai-review-run.yml"
     groups:
       github-actions:
         patterns:
