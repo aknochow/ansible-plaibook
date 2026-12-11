@@ -12,7 +12,7 @@ claude-agent-sdk==0.2.190
 google-genai==3.7.0
 openai==3.65.0
 xai-sdk==1.21.0
-openshell==0.1.11
+openshell==0.1.12
 grpcio==1.86.0
 protobuf==7.36.2
 kubernetes==37.0.3
