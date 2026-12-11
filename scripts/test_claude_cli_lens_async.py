@@ -42,29 +42,6 @@ def test_both_lenses_are_async_jobs_and_both_are_waited_on():
     assert int(retries) * wait["delay"] >= 960
 
 
-def test_job_files_are_removed_even_when_a_dispatch_or_the_wait_fails():
-    tasks = _tasks("dispatch_lens_claude_cli.yml")
-    block = _lens_block(tasks)
-    # Both dispatches sit in the block, so a failed Review dispatch still
-    # reaches the cleanup for a Security job that already started.
-    assert sum("aknochow.claude.agent" in t for t in block["block"]) == 2
-    settle, cleanup = block["always"]
-    # A running job writes its file when it ends, so the cleanup waits for it.
-    assert "mode" not in settle["ansible.builtin.async_status"]
-    assert settle["loop"] == ["{{ _claude_cli_security_job }}", "{{ _claude_cli_review_job }}"]
-    assert settle["when"] == "item.ansible_job_id is defined"
-    assert settle["failed_when"] is False
-    assert int(_render(settle["retries"], review_claude_cli_lens_async_seconds="960")) * settle["delay"] >= 960
-    assert cleanup["ansible.builtin.async_status"]["mode"] == "cleanup"
-    assert cleanup["loop"] == ["{{ _claude_cli_security_job }}", "{{ _claude_cli_review_job }}"]
-    assert cleanup["when"] == "item.ansible_job_id is defined"
-    assert cleanup["failed_when"] is False
-    # The job facts are cleared first, so a job id from an earlier target
-    # is never cleaned up again.
-    reset = tasks[tasks.index(block) - 1]["ansible.builtin.set_fact"]
-    assert reset == {"_claude_cli_security_job": {}, "_claude_cli_review_job": {}}
-
-
 def test_limits_are_checked_before_any_failure_is_re_raised():
     tasks = _tasks("claude_cli_lens_jobs_check.yml")
     includes = [t for t in tasks if t.get("ansible.builtin.include_tasks") == "claude_cli_limit_stop.yml"]

@@ -22,8 +22,15 @@ def test_async_limit_covers_every_sdk_attempt():
     assert _render(expr, openai_timeout=1200.0) == "3660"
 
 
+def _walk(tasks: list):
+    for task in tasks:
+        yield task
+        for key in ("block", "rescue", "always"):
+            yield from _walk(task.get(key) or [])
+
+
 def test_lens_jobs_and_wait_use_the_derived_limit():
-    tasks = yaml.safe_load((ROLE / "tasks" / "dispatch_lens_openai.yml").read_text(encoding="utf-8"))
+    tasks = list(_walk(yaml.safe_load((ROLE / "tasks" / "dispatch_lens_openai.yml").read_text(encoding="utf-8"))))
     jobs = [t for t in tasks if t.get("poll") == 0]
     assert len(jobs) == 2
     assert {t["async"] for t in jobs} == {"{{ openai_lens_async_seconds }}"}

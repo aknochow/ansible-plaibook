@@ -1,0 +1,54 @@
+---
+# remove_async_lens_jobs.yml removes the controller's async job files: a
+# finished job's, and a still-running job's once it ends. A job that never
+# started is passed over. No model call.
+
+- name: Remove async lens job files
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  tasks:
+    - name: Start a job that finishes at once
+      ansible.builtin.command: "true"
+      changed_when: false
+      async: 30
+      poll: 0
+      register: _quick_job
+
+    - name: Start a job that is still running at cleanup
+      ansible.builtin.command: sleep 3
+      changed_when: false
+      async: 30
+      poll: 0
+      register: _slow_job
+
+    - name: Skip a job, as a lens retry that was not needed
+      when: false
+      ansible.builtin.command: "true"
+      changed_when: false
+      async: 30
+      poll: 0
+      register: _skipped_job
+
+    - name: Remove the job files
+      ansible.builtin.include_role:
+        name: review
+        tasks_from: remove_async_lens_jobs.yml
+      vars:
+        async_lens_jobs: ["{{ _quick_job }}", "{{ _slow_job }}", "{{ _skipped_job }}", {}]
+        async_lens_job_seconds: 30
+
+    - name: Look for the job files
+      ansible.builtin.stat:
+        path: "{{ item.results_file }}"
+      loop: ["{{ _quick_job }}", "{{ _slow_job }}"]
+      loop_control:
+        label: "{{ item.ansible_job_id }}"
+      register: _job_files
+
+    - name: Check that no job file is left
+      ansible.builtin.assert:
+        that:
+          - _job_files.results | map(attribute='stat.exists') | list == [false, false]
+        fail_msg: "{{ _job_files.results | map(attribute='stat') | list | to_json }}"
