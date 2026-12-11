@@ -1,7 +1,8 @@
 ---
 # remove_async_lens_jobs.yml removes the controller's async job files: a
-# finished job's, and a still-running job's once it ends. A job that never
-# started is passed over. No model call.
+# finished job's, and a still-running job's once it ends, so the file
+# does not come back. A job that never started is passed over. No model
+# call.
 
 - name: Remove async lens job files
   hosts: localhost
@@ -38,6 +39,13 @@
       vars:
         async_lens_jobs: ["{{ _quick_job }}", "{{ _slow_job }}", "{{ _skipped_job }}", {}]
         async_lens_job_seconds: 30
+
+    # The slow job rewrites its file when it ends. Without the wait in
+    # remove_async_lens_jobs.yml, the cleanup would run first and the file
+    # would come back here.
+    - name: Wait past the end of the slow job
+      ansible.builtin.pause:
+        seconds: 4
 
     - name: Look for the job files
       ansible.builtin.stat:
