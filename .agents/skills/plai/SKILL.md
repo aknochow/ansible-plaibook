@@ -1,7 +1,7 @@
 ---
 name: plai
 description: "Run AI code reviews with the plai CLI (plaibook) and read the results. Use whenever asked to review a local commit, a branch, a GitHub PR or a GitLab MR, to re-review after a fix, or to explain a review's verdict, findings, provider or cost. Always run plai with --json."
-version: "0.1.35"
+version: "0.1.36"
 ---
 
 # plai
