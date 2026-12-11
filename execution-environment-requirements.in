@@ -7,10 +7,10 @@
 # ranges in each collection requirements.txt.
 ansible-core==2.19.14
 ansible-runner==2.4.3
-anthropic[vertex]==2.17.0
+anthropic[vertex]==2.18.0
 claude-agent-sdk==0.2.190
-google-genai==3.7.0
-openai==3.65.0
+google-genai==3.8.0
+openai==3.66.0
 xai-sdk==1.21.0
 openshell==0.1.12
 grpcio==1.86.0

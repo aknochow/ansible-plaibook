@@ -1,5 +1,5 @@
 # Same versions as execution-environment-requirements.in (the image).
 # scripts/test_sdk_pins_match_image.py fails when they differ.
 # Compile: scripts/compile-hashed-sdks.sh
-anthropic[vertex]==2.17.0
+anthropic[vertex]==2.18.0
 claude-agent-sdk==0.2.190

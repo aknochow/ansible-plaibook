@@ -1,4 +1,4 @@
 # Same version as execution-environment-requirements.in (the image).
 # scripts/test_sdk_pins_match_image.py fails when they differ.
 # Compile: scripts/compile-hashed-sdks.sh
-openai==3.65.0
+openai==3.66.0
