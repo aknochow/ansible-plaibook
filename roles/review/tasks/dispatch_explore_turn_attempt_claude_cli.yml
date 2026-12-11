@@ -70,6 +70,10 @@
 
 # The SDK runs Read/Grep/Glob inside this one call, so explore_turn.yml
 # never sees them. Count them here; StructuredOutput is the report.
+# review_explore_max_tool_calls does not apply: explore_turn.yml checks
+# the budget only on a turn that ends in tool_use without a report, and
+# this file returns either the synthesized report or a non-tool_use
+# stop. review_explore_claude_cli_max_turns bounds the SDK's own loop.
 - name: "Claude CLI: count the tool calls the explore agent made inside the SDK"
   vars:
     _claude_cli_explore_sdk_tool_calls: >-
