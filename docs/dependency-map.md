@@ -151,6 +151,12 @@ compares the two files and `uv.lock`.
 | xai-sdk | `xai-sdk==1.21.0` | `xai-sdk==1.21.0` |
 | openshell | `openshell==0.1.11` | `openshell==0.1.11` |
 
+The base image, `registry.access.redhat.com/hi/python:3.12-builder`, is
+pinned by its index digest in `execution-environment.yml` and quoted in
+`scripts/test_ee_image.py`. `bump-ee-base.yml` moves both with
+`scripts/bump_ee_base.py` once Red Hat's signature on the new digest
+verifies, and opens the pull request as plai-crew.
+
 `plai review --ee` adds no pin. Its default image is
 `ghcr.io/aknochow/plaibook-ee:<plaibook version>`, computed from
 `plaibook.__version__`, which is the image built from the same release.

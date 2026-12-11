@@ -4,8 +4,9 @@ name: Rescan published execution environment
 # rescan of the image users pull. This runs daily against :latest and the
 # newest release tag, uploads the full report to code scanning, and fails
 # on a fixable high or critical that .trivyignore.yaml does not cover. It
-# also fails when the Hummingbird base has a newer digest than the pin or
-# its Red Hat signature does not verify.
+# also fails when the pinned Hummingbird base's Red Hat signature does not
+# verify. A newer base digest is only a warning: bump-ee-base.yml opens the
+# pull request that moves the pin.
 
 on:
   schedule:
@@ -108,12 +109,14 @@ jobs:
             -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json' \
             "https://registry.access.redhat.com/v2/${repo}/manifests/${tag}" \
             | tr -d '\r' | sed -n 's/^docker-content-digest: //Ip')"
+          # A warning, not a failure: bump-ee-base.yml opens the pull request
+          # that moves the pin after checking the new digest's signature.
           if [ -z "$current" ]; then
-            echo "::error::no digest for ${image}"
-            exit 1
+            echo "::warning::no digest for ${image}"
+            exit 0
           fi
           if [ "$current" != "$pinned" ]; then
-            echo "::error::${image} is ${current}; execution-environment.yml pins ${pinned}"
-            exit 1
+            echo "::warning::${image} is ${current}; execution-environment.yml pins ${pinned}. bump-ee-base.yml opens the pin bump."
+            exit 0
           fi
           echo "${image} is still ${pinned}"
