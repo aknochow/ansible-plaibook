@@ -6,6 +6,9 @@ import re
 import urllib.error
 from pathlib import Path
 
+import bump_ee_base
+import bump_openshell_pins
+import bump_provider_sdks
 import github_signed_commit as signed
 import pytest
 import yaml
@@ -133,17 +136,40 @@ def test_main_needs_a_token(monkeypatch, capsys):
 def test_bump_workflows_commit_through_the_api():
     """plai-crew's bump commits go through createCommitOnBranch, so GitHub signs them."""
     workflows = Path(__file__).resolve().parent.parent / ".github" / "workflows"
-    branches = {
-        "bump-openshell-pins.yml": "chore/bump-openshell-pins",
-        "bump-ee-base.yml": "chore/bump-ee-base",
-        "bump-provider-sdks.yml": "chore/bump-provider-sdks",
+    bumps = {
+        "bump-openshell-pins.yml": ("chore/bump-openshell-pins", bump_openshell_pins),
+        "bump-ee-base.yml": ("chore/bump-ee-base", bump_ee_base),
+        "bump-provider-sdks.yml": ("chore/bump-provider-sdks", bump_provider_sdks),
     }
-    for name, branch in branches.items():
-        steps = yaml.safe_load((workflows / name).read_text(encoding="utf-8"))["jobs"]["bump"]["steps"]
-        run = next(step["run"] for step in steps if step["name"] == "Open or update the pull request")
+    for name, (branch, script) in bumps.items():
+        jobs = yaml.safe_load((workflows / name).read_text(encoding="utf-8"))["jobs"]
+        refresh, publish = jobs["refresh"], jobs["publish"]
+        # The job that resolves, compiles or verifies holds no credentials.
+        assert "environment" not in refresh, name
+        assert "permissions" not in refresh, name
+        assert "secrets." not in yaml.safe_dump(refresh), name
+        # The job with the App key runs on a fresh runner after it, and runs no resolver or build.
+        assert publish["needs"] == "refresh", name
+        assert "needs.refresh.outputs.moved == 'true'" in publish["if"], name
+        assert "default_branch" in publish["if"], name
+        assert publish["environment"] == "plaibook-crew", name
+        dumped = yaml.safe_dump(publish["steps"])
+        for runner in ("uv ", "pip ", "pytest", "setup-uv", "cosign", "--write"):
+            assert runner not in dumped, (name, runner)
+        steps = {step["name"]: step for step in publish["steps"]}
+        mint = steps["Mint a plai-crew installation token"]["run"]
+        assert "--permission contents=write" in mint, name
+        assert "--permission pull_requests=write" in mint, name
+        assert "workflows" not in mint, name
+        run = steps["Open or update the pull request"]["run"]
         commands = [line.strip() for line in run.splitlines() if not line.strip().startswith("#")]
         assert any(line.startswith("python3 scripts/github_signed_commit.py") for line in commands), name
         assert not any(re.match(r"git (push|commit|checkout)\b", line) for line in commands), name
         assert f"--branch {branch}" in run, name
         assert '--base "$GITHUB_SHA"' in run, name
         assert f"--head {branch}" in run, name
+        assert '--root "${out}/files"' in run, name
+        # Only the files the bump script owns can reach the commit.
+        assert sorted(re.findall(r"--allow (\S+)", run)) == sorted(script.COMMIT_PATHS), name
+        # An open PR gets the new body, not only the new commit.
+        assert '-F "body=@${out}/pr.md"' in run, name
