@@ -95,6 +95,8 @@ jobs:
           # REST: gh pr list uses GraphQL.
           existing="$(gh api "repos/${GITHUB_REPOSITORY}/pulls?head=${GITHUB_REPOSITORY_OWNER}:chore/bump-provider-sdks&state=open" --jq '.[0].number // empty')"
           if [ -n "${existing}" ]; then
+            # The versions may have moved since the PR opened, so refresh its body too.
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/pulls/${existing}" -F "body=@/tmp/provider-sdk-pr.md" > /dev/null
             echo "Updated existing PR #${existing}"
             exit 0
           fi

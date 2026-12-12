@@ -66,6 +66,8 @@ def file_changes(paths: list[str], root: Path) -> dict[str, list[dict[str, str]]
         name = check_path(name)
         local = root / name
         if local.is_file():
+            # GitHub's schema types FileAddition.contents as Base64String ("The base64
+            # encoded contents of the file"), so the bytes are sent encoded, not as text.
             contents = base64.b64encode(local.read_bytes()).decode("ascii")
             additions.append({"path": name, "contents": contents})
         elif local.exists():

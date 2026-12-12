@@ -262,3 +262,5 @@ def test_workflow_checks_the_pins_before_minting_and_commits_through_the_api():
     assert "git push" not in publish
     assert "git commit" not in publish
     assert "chore/bump-provider-sdks" in publish
+    # An open PR gets the new body, not only the new commit.
+    assert '-F "body=@/tmp/provider-sdk-pr.md"' in publish
