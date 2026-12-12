@@ -68,7 +68,10 @@
         'guardian_scan_available': guardian_scan_available | default(false) | bool,
         'guardian_forced_needs_changes': guardian_forced_needs_changes | default(false) | bool,
         'guardian_blocking_rule_ids': guardian_blocking_findings | default([]) | map(attribute='rule_id') | list | unique | list,
-        'exploration_incomplete': review_exploration_incomplete | default(false) | bool
+        'exploration_incomplete': review_exploration_incomplete | default(false) | bool,
+        'explore_tool_calls': pipeline_explore_tool_calls | default(0) | int,
+        'verify_tool_calls': pipeline_verify_tool_calls | default(0) | int,
+        'rate_limit': pipeline_claude_cli_rate_limit | default(none)
       } | to_nice_json }}
 
 # A stable, predictable path (NOT date/sha-based like findings.md/
@@ -203,6 +206,8 @@
         'cache_read_tokens': pipeline_total_cache_read_tokens | default(0) | int,
         'cost_usd': (pipeline_call_costs | default([]) | map('float') | sum) | round(6),
         'cost_basis': 'api_equivalent' if _last_run_agent_family == 'claude_cli' else 'api',
+        'explore_tool_calls': pipeline_explore_tool_calls | default(0) | int,
+        'verify_tool_calls': pipeline_verify_tool_calls | default(0) | int,
         'guardian_scan_available': guardian_scan_available | default(false) | bool
       } | to_json }}
   # A real O_APPEND write, NOT lineinfile. lineinfile reads the file,

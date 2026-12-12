@@ -164,6 +164,21 @@
             verify_provider_failed_result: "{{ _claude_cli_verify_failed_result }}"
             verify_provider_model: "{{ review_verify_claude_cli_model | default('claude-cli', true) }}"
 
+# Verify does not include claude_cli_limit_stop.yml (a limit here is a
+# failed attempt, not the end of the run), so it keeps the latest
+# rate-limit event itself, from a success or a failure.
+- name: "Claude CLI: keep the latest rate-limit event (verify)"
+  when:
+    - _claude_cli_verify_attempt_open | bool
+    - _claude_cli_verify_rate_limit is mapping
+  vars:
+    _claude_cli_verify_rate_limit: >-
+      {{ (_claude_cli_verify_failed_result.rate_limit | default(none, true))
+         if (_claude_cli_verify_module_failed | default(false) | bool)
+         else (_claude_cli_verify_raw.rate_limit | default(none, true)) }}
+  ansible.builtin.set_fact:
+    pipeline_claude_cli_rate_limit: "{{ _claude_cli_verify_rate_limit }}"
+
 - name: "Claude CLI: record this attempt's usage for the pipeline-wide stats summary"
   when:
     - _claude_cli_verify_attempt_open | bool
@@ -185,6 +200,17 @@
   ansible.builtin.set_fact:
     _claude_cli_verify_structured_calls: >-
       {{ _claude_cli_verify_raw.tool_calls | default([]) | selectattr('name', 'equalto', 'StructuredOutput') | list }}
+
+# The SDK runs Read/Grep/Glob inside this one call, so verify_turn.yml
+# never sees them. Count them here; StructuredOutput is the verdict.
+- name: "Claude CLI: count the tool calls the verify agent made inside the SDK"
+  when:
+    - _claude_cli_verify_attempt_open | bool
+    - not (_claude_cli_verify_module_failed | default(false) | bool)
+  ansible.builtin.set_fact:
+    pipeline_verify_tool_calls: >-
+      {{ (pipeline_verify_tool_calls | default(0) | int)
+         + (_claude_cli_verify_raw.tool_calls | default([]) | rejectattr('name', 'equalto', 'StructuredOutput') | list | length) }}
 
 # Single report_verdict-shaped tool_use dict, built once and reused for
 # both .message.content and .tool_calls below -- empty list when the SDK

@@ -68,6 +68,20 @@
            'attempt': explore_attempt_number | default(1)
          }] }}
 
+# The SDK runs Read/Grep/Glob inside this one call, so explore_turn.yml
+# never sees them. Count them here; StructuredOutput is the report.
+# review_explore_max_tool_calls does not apply: explore_turn.yml checks
+# the budget only on a turn that ends in tool_use without a report, and
+# this file returns either the synthesized report or a non-tool_use
+# stop. review_explore_claude_cli_max_turns bounds the SDK's own loop.
+- name: "Claude CLI: count the tool calls the explore agent made inside the SDK"
+  vars:
+    _claude_cli_explore_sdk_tool_calls: >-
+      {{ _claude_cli_explore_raw.tool_calls | default([]) | rejectattr('name', 'equalto', 'StructuredOutput') | list | length }}
+  ansible.builtin.set_fact:
+    explore_tool_calls_used: "{{ (explore_tool_calls_used | default(0) | int) + (_claude_cli_explore_sdk_tool_calls | int) }}"
+    pipeline_explore_tool_calls: "{{ (pipeline_explore_tool_calls | default(0) | int) + (_claude_cli_explore_sdk_tool_calls | int) }}"
+
 - name: "Claude CLI: find the tool_use id the SDK assigned this attempt's structured findings (if any)"
   ansible.builtin.set_fact:
     _claude_cli_explore_structured_calls: >-

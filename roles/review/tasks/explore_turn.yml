@@ -160,6 +160,9 @@
                 explore_tool_calls_used: >-
                   {{ (explore_tool_calls_used | default(0) | int)
                      + (explore_turn_result.tool_calls | length) }}
+                pipeline_explore_tool_calls: >-
+                  {{ (pipeline_explore_tool_calls | default(0) | int)
+                     + (explore_turn_result.tool_calls | length) }}
 
             - name: Reset the tool-result accumulator for this turn
               ansible.builtin.set_fact:
