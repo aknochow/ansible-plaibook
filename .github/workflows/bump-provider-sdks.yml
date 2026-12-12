@@ -5,8 +5,11 @@ name: Bump provider SDKs
 # plaibook/hashed together, with the dependency map and the EE image test.
 # Dependabot ignores these SDKs: it can only bump the image requirements, and
 # scripts/test_sdk_pins_match_image.py fails when the two differ.
-# The pins are checked before a token is minted. The commit is made through
-# the GitHub API, so GitHub signs it.
+# The pins are refreshed and checked in a job that holds no credentials: the
+# compile and the tests run code from new PyPI releases. A second job, on a
+# fresh runner, takes only the changed files from that job's artifact, refuses
+# any path outside the list below, and commits them through the GitHub API, so
+# GitHub signs the commit. It runs no uv, pip or build step.
 # The token comes from the same plai-crew installation as the other bumps.
 # The branch below is bot-owned. Do not commit onto it.
 
@@ -23,12 +26,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  bump:
-    name: Bump provider SDK pins
-    # A manual run on another branch must not get the App key.
+  refresh:
+    name: Refresh provider SDK pins
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
-    environment: plaibook-crew
+    outputs:
+      moved: ${{ steps.refresh.outputs.moved }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v4.2.2
@@ -42,10 +45,12 @@ jobs:
         id: refresh
         run: |
           set -euo pipefail
-          : > /tmp/provider-sdk-paths
+          out="${RUNNER_TEMP}/provider-sdk-bump"
+          mkdir -p "${out}/files"
+          : > "${out}/paths"
           uv run --frozen --extra dev python scripts/bump_provider_sdks.py \
-            --write --pr-body /tmp/provider-sdk-pr.md --paths-file /tmp/provider-sdk-paths
-          if [ -s /tmp/provider-sdk-paths ]; then
+            --write --pr-body "${out}/pr.md" --paths-file "${out}/paths"
+          if [ -s "${out}/paths" ]; then
             echo "moved=true" >> "$GITHUB_OUTPUT"
           else
             echo "moved=false" >> "$GITHUB_OUTPUT"
@@ -59,9 +64,50 @@ jobs:
           scripts/test_ee_image.py
           scripts/test_dependency_map.py
 
+      - name: Collect the changed files
+        if: steps.refresh.outputs.moved == 'true'
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/provider-sdk-bump"
+          # A path the bump deleted stays out of files/ and is committed as a deletion.
+          while IFS= read -r path; do
+            if [ -f "${path}" ]; then
+              install -D -m 0644 "${path}" "${out}/files/${path}"
+            fi
+          done < "${out}/paths"
+
+      - name: Upload the changed files
+        if: steps.refresh.outputs.moved == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: provider-sdk-bump
+          path: ${{ runner.temp }}/provider-sdk-bump/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Open the provider SDK pull request
+    needs: refresh
+    # A manual run on another branch must not get the App key.
+    if: >-
+      needs.refresh.outputs.moved == 'true' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    environment: plaibook-crew
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Download the changed files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: provider-sdk-bump
+          path: ${{ runner.temp }}/provider-sdk-bump
+
       - name: Mint a plai-crew installation token
         id: crew
-        if: steps.refresh.outputs.moved == 'true'
         env:
           PLAI_CREW_APP_ID: ${{ vars.PLAI_CREW_APP_ID }}
           PLAI_CREW_PRIVATE_KEY: ${{ secrets.PLAI_CREW_PRIVATE_KEY }}
@@ -77,30 +123,45 @@ jobs:
           echo "token=${token}" >> "$GITHUB_OUTPUT"
 
       - name: Open or update the pull request
-        if: steps.refresh.outputs.moved == 'true'
         env:
           GH_TOKEN: ${{ steps.crew.outputs.token }}
         run: |
           set -euo pipefail
+          out="${RUNNER_TEMP}/provider-sdk-bump"
           # GitHub signs the API commit; a CLI push from this job would be unsigned.
-          # The bump script listed only the files it owns that changed.
-          mapfile -t paths < /tmp/provider-sdk-paths
+          # The scripts come from this checkout, not the artifact. The allow list
+          # matches COMMIT_PATHS in scripts/bump_provider_sdks.py (a test checks it).
+          mapfile -t paths < "${out}/paths"
           python3 scripts/github_signed_commit.py \
             --repo "$GITHUB_REPOSITORY" \
             --branch chore/bump-provider-sdks \
             --base "$GITHUB_SHA" \
             --headline "chore(deps): bump provider SDKs" \
             --body "Signed-off-by: plai-crew[bot] <5277323+plai-crew[bot]@users.noreply.github.com>" \
+            --root "${out}/files" \
+            --allow execution-environment-requirements.in \
+            --allow execution-environment-requirements.txt \
+            --allow plaibook/hashed/claude.in \
+            --allow plaibook/hashed/gemini.in \
+            --allow plaibook/hashed/openai.in \
+            --allow plaibook/hashed/xai.in \
+            --allow plaibook/hashed/claude-requirements.txt \
+            --allow plaibook/hashed/gemini-requirements.txt \
+            --allow plaibook/hashed/openai-requirements.txt \
+            --allow plaibook/hashed/xai-requirements.txt \
+            --allow uv.lock \
+            --allow docs/dependency-map.md \
+            --allow scripts/test_ee_image.py \
             "${paths[@]}"
           # REST: gh pr list uses GraphQL.
           existing="$(gh api "repos/${GITHUB_REPOSITORY}/pulls?head=${GITHUB_REPOSITORY_OWNER}:chore/bump-provider-sdks&state=open" --jq '.[0].number // empty')"
           if [ -n "${existing}" ]; then
             # The versions may have moved since the PR opened, so refresh its body too.
-            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/pulls/${existing}" -F "body=@/tmp/provider-sdk-pr.md" > /dev/null
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/pulls/${existing}" -F "body=@${out}/pr.md" > /dev/null
             echo "Updated existing PR #${existing}"
             exit 0
           fi
           gh pr create \
             --head chore/bump-provider-sdks \
             --title "chore(deps): bump provider SDKs" \
-            --body-file /tmp/provider-sdk-pr.md
+            --body-file "${out}/pr.md"

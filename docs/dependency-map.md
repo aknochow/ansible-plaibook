@@ -66,8 +66,10 @@ provider collection, and a provider collection does not import OpenShell.
    ignores these SDKs and openshell. `bump-provider-sdks.yml` runs
    `scripts/bump_provider_sdks.py` every Monday and opens one plai-crew
    pull request that moves the image pins, the hashed pins and this
-   map together. The commit is made through the GitHub API, so it is
-   signed.
+   map together. The script and the tests run in a job with no
+   credentials. A second job takes only the files the script owns from
+   that job's artifact and commits them through the GitHub API, so the
+   commit is signed.
 5. OpenShell is three pins. The Python SDK, the gateway installer, and
    the sandbox image move separately. Matching the SDK to the gateway's
    major version is required. Copying one version number onto the
