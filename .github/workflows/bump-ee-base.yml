@@ -5,6 +5,7 @@ name: Bump EE base digest
 # before a token is minted, so an unsigned digest never reaches a pull request.
 # ee.yml then builds and smokes the image on that pull request.
 # The token comes from the same plai-crew installation as the other bumps.
+# The commit is made through the GitHub API, so GitHub signs it.
 # The branch below is bot-owned. Do not commit onto it.
 
 on:
@@ -75,16 +76,15 @@ jobs:
           GH_TOKEN: ${{ steps.crew.outputs.token }}
         run: |
           set -euo pipefail
-          git config user.name "plai-crew[bot]"
-          git config user.email "5277323+plai-crew[bot]@users.noreply.github.com"
-          git checkout -B chore/bump-ee-base
-          git add \
+          # GitHub signs the API commit; a CLI push from this job would be unsigned.
+          python3 scripts/github_signed_commit.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --branch chore/bump-ee-base \
+            --base "$GITHUB_SHA" \
+            --headline "chore(deps): bump the EE base digest" \
+            --body "Signed-off-by: plai-crew[bot] <5277323+plai-crew[bot]@users.noreply.github.com>" \
             execution-environment.yml \
             scripts/test_ee_image.py
-          git commit -s -m "chore(deps): bump the EE base digest"
-          gh auth setup-git
-          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
-          git push --force-with-lease origin chore/bump-ee-base
           # REST: gh pr list uses GraphQL.
           existing="$(gh api "repos/${GITHUB_REPOSITORY}/pulls?head=${GITHUB_REPOSITORY_OWNER}:chore/bump-ee-base&state=open" --jq '.[0].number // empty')"
           if [ -n "${existing}" ]; then
@@ -92,5 +92,6 @@ jobs:
             exit 0
           fi
           gh pr create \
+            --head chore/bump-ee-base \
             --title "chore(deps): bump the EE base digest" \
             --body-file /tmp/ee-base-pr.md

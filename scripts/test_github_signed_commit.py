@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import base64
+import re
 import urllib.error
+from pathlib import Path
 
 import github_signed_commit as signed
 import pytest
+import yaml
 
 BASE = "a" * 40
 
@@ -92,3 +95,22 @@ def test_main_needs_a_token(monkeypatch, capsys):
     monkeypatch.delenv("GH_TOKEN", raising=False)
     assert signed.main(["--repo", "o/r", "--branch", "b", "--base", BASE, "--headline", "s", "f"]) == 1
     assert "GH_TOKEN" in capsys.readouterr().err
+
+
+def test_bump_workflows_commit_through_the_api():
+    """plai-crew's bump commits go through createCommitOnBranch, so GitHub signs them."""
+    workflows = Path(__file__).resolve().parent.parent / ".github" / "workflows"
+    branches = {
+        "bump-openshell-pins.yml": "chore/bump-openshell-pins",
+        "bump-ee-base.yml": "chore/bump-ee-base",
+        "bump-provider-sdks.yml": "chore/bump-provider-sdks",
+    }
+    for name, branch in branches.items():
+        steps = yaml.safe_load((workflows / name).read_text(encoding="utf-8"))["jobs"]["bump"]["steps"]
+        run = next(step["run"] for step in steps if step["name"] == "Open or update the pull request")
+        commands = [line.strip() for line in run.splitlines() if not line.strip().startswith("#")]
+        assert any(line.startswith("python3 scripts/github_signed_commit.py") for line in commands), name
+        assert not any(re.match(r"git (push|commit|checkout)\b", line) for line in commands), name
+        assert f"--branch {branch}" in run, name
+        assert '--base "$GITHUB_SHA"' in run, name
+        assert f"--head {branch}" in run, name

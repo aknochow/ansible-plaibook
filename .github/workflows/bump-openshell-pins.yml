@@ -3,6 +3,7 @@ name: Bump OpenShell pins
 # Opens a pull request when OpenShell publishes a release, its Python SDK moves,
 # or the sandbox image moves. The pins stay exact, and the smoke check tests them before a merge.
 # The token comes from the same plai-crew installation as the collection bump.
+# The commit is made through the GitHub API, so GitHub signs it.
 # The branch below is bot-owned. Do not commit onto it.
 
 on:
@@ -63,10 +64,13 @@ jobs:
             echo "No pin moved."
             exit 0
           fi
-          git config user.name "plai-crew[bot]"
-          git config user.email "5277323+plai-crew[bot]@users.noreply.github.com"
-          git checkout -B chore/bump-openshell-pins
-          git add \
+          # GitHub signs the API commit; a CLI push from this job would be unsigned.
+          python3 scripts/github_signed_commit.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --branch chore/bump-openshell-pins \
+            --base "$GITHUB_SHA" \
+            --headline "chore(deps): bump OpenShell pins" \
+            --body "Signed-off-by: plai-crew[bot] <5277323+plai-crew[bot]@users.noreply.github.com>" \
             .github/openshell-pins.env \
             docs/dependency-map.md \
             docs/github-review-check.md \
@@ -74,10 +78,6 @@ jobs:
             execution-environment-requirements.txt \
             plaibook/hashed/openshell-requirements.txt \
             uv.lock
-          git commit -s -m "chore(deps): bump OpenShell pins"
-          gh auth setup-git
-          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
-          git push --force-with-lease origin chore/bump-openshell-pins
           # REST: gh pr list uses GraphQL.
           existing="$(gh api "repos/${GITHUB_REPOSITORY}/pulls?head=${GITHUB_REPOSITORY_OWNER}:chore/bump-openshell-pins&state=open" --jq '.[0].number // empty')"
           if [ -n "${existing}" ]; then
@@ -85,5 +85,6 @@ jobs:
             exit 0
           fi
           gh pr create \
+            --head chore/bump-openshell-pins \
             --title "chore(deps): bump OpenShell pins" \
             --body-file /tmp/openshell-pin-pr.md
