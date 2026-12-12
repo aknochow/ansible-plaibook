@@ -5,88 +5,108 @@
 # pretending that OpenAI's tool-call response is an Anthropic tool block. The
 # result is normalized here to the same shape consumed by lenses.yml.
 
-- name: "OpenAI: show the Security agent's request configuration"
-  ansible.builtin.debug:
-    msg: "{{ [
-      'base_url: configured OpenAI-compatible endpoint',
-      'model: ' + review_openai_model,
-      'reasoning_effort: ' + (review_openai_model | openai_lens_reasoning_effort(review_openai_lens_reasoning_effort) | default('api-default', true)),
-      'max_completion_tokens: ' + (review_openai_max_completion_tokens | string),
-      'response_format: json_schema (security_findings_schema)',
-      '',
-      '--- ' + (openai_base_url | openai_instruction_role(review_openai_instruction_role)) + ' prompt ---',
-      ] + security_system_prompt.split('\n') }}"
+# The dispatches and the wait run in one block, so its always section
+# removes the jobs' ~/.ansible_async files (prompts, diff and findings)
+# after a success or a failure; see remove_async_lens_jobs.yml. The job
+# facts are cleared first, so a job from an earlier target is not
+# removed twice.
+- name: "OpenAI: clear the lens job facts"
+  ansible.builtin.set_fact:
+    _openai_security_job: {}
+    _openai_review_job: {}
 
-- name: "OpenAI: dispatch the Security agent"
-  aknochow.openai.chat:
-    base_url: "{{ openai_base_url }}"
-    api_key: "{{ openai_api_key | default(omit, true) }}"
-    model: "{{ review_openai_model }}"
-    reasoning_effort: "{{ review_openai_model | openai_lens_reasoning_effort(review_openai_lens_reasoning_effort) | default(omit, true) }}"
-    max_completion_tokens: "{{ review_openai_max_completion_tokens }}"
-    timeout: "{{ openai_timeout }}"
-    llama_server_mode: "{{ review_openai_llama_server_mode | bool }}"
-    messages:
-      - role: "{{ openai_base_url | openai_instruction_role(review_openai_instruction_role) }}"
-        content: "{{ security_system_prompt }}"
-      - role: user
-        content: "Review this diff per your instructions."
-    response_format:
-      type: json_schema
-      json_schema:
-        name: security_review_findings
-        strict: true
-        schema: "{{ security_findings_schema }}"
-  async: "{{ openai_lens_async_seconds }}"
-  poll: 0
-  register: _openai_security_job
+- name: "OpenAI: run both lenses, then remove their job files"
+  block:
+    - name: "OpenAI: show the Security agent's request configuration"
+      ansible.builtin.debug:
+        msg: "{{ [
+          'base_url: configured OpenAI-compatible endpoint',
+          'model: ' + review_openai_model,
+          'reasoning_effort: ' + (review_openai_model | openai_lens_reasoning_effort(review_openai_lens_reasoning_effort) | default('api-default', true)),
+          'max_completion_tokens: ' + (review_openai_max_completion_tokens | string),
+          'response_format: json_schema (security_findings_schema)',
+          '',
+          '--- ' + (openai_base_url | openai_instruction_role(review_openai_instruction_role)) + ' prompt ---',
+          ] + security_system_prompt.split('\n') }}"
 
-- name: "OpenAI: show the Review agent's request configuration"
-  ansible.builtin.debug:
-    msg: "{{ [
-      'base_url: configured OpenAI-compatible endpoint',
-      'model: ' + review_openai_model,
-      'reasoning_effort: ' + (review_openai_model | openai_lens_reasoning_effort(review_openai_lens_reasoning_effort) | default('api-default', true)),
-      'max_completion_tokens: ' + (review_openai_max_completion_tokens | string),
-      'response_format: json_schema (review_findings_schema)',
-      '',
-      '--- ' + (openai_base_url | openai_instruction_role(review_openai_instruction_role)) + ' prompt ---',
-      ] + review_system_prompt.split('\n') }}"
+    - name: "OpenAI: dispatch the Security agent"
+      aknochow.openai.chat:
+        base_url: "{{ openai_base_url }}"
+        api_key: "{{ openai_api_key | default(omit, true) }}"
+        model: "{{ review_openai_model }}"
+        reasoning_effort: "{{ review_openai_model | openai_lens_reasoning_effort(review_openai_lens_reasoning_effort) | default(omit, true) }}"
+        max_completion_tokens: "{{ review_openai_max_completion_tokens }}"
+        timeout: "{{ openai_timeout }}"
+        llama_server_mode: "{{ review_openai_llama_server_mode | bool }}"
+        messages:
+          - role: "{{ openai_base_url | openai_instruction_role(review_openai_instruction_role) }}"
+            content: "{{ security_system_prompt }}"
+          - role: user
+            content: "Review this diff per your instructions."
+        response_format:
+          type: json_schema
+          json_schema:
+            name: security_review_findings
+            strict: true
+            schema: "{{ security_findings_schema }}"
+      async: "{{ openai_lens_async_seconds }}"
+      poll: 0
+      register: _openai_security_job
 
-- name: "OpenAI: dispatch the Review agent"
-  aknochow.openai.chat:
-    base_url: "{{ openai_base_url }}"
-    api_key: "{{ openai_api_key | default(omit, true) }}"
-    model: "{{ review_openai_model }}"
-    reasoning_effort: "{{ review_openai_model | openai_lens_reasoning_effort(review_openai_lens_reasoning_effort) | default(omit, true) }}"
-    max_completion_tokens: "{{ review_openai_max_completion_tokens }}"
-    timeout: "{{ openai_timeout }}"
-    llama_server_mode: "{{ review_openai_llama_server_mode | bool }}"
-    messages:
-      - role: "{{ openai_base_url | openai_instruction_role(review_openai_instruction_role) }}"
-        content: "{{ review_system_prompt }}"
-      - role: user
-        content: "Review this diff per your instructions."
-    response_format:
-      type: json_schema
-      json_schema:
-        name: code_review_findings
-        strict: true
-        schema: "{{ review_findings_schema }}"
-  async: "{{ openai_lens_async_seconds }}"
-  poll: 0
-  register: _openai_review_job
+    - name: "OpenAI: show the Review agent's request configuration"
+      ansible.builtin.debug:
+        msg: "{{ [
+          'base_url: configured OpenAI-compatible endpoint',
+          'model: ' + review_openai_model,
+          'reasoning_effort: ' + (review_openai_model | openai_lens_reasoning_effort(review_openai_lens_reasoning_effort) | default('api-default', true)),
+          'max_completion_tokens: ' + (review_openai_max_completion_tokens | string),
+          'response_format: json_schema (review_findings_schema)',
+          '',
+          '--- ' + (openai_base_url | openai_instruction_role(review_openai_instruction_role)) + ' prompt ---',
+          ] + review_system_prompt.split('\n') }}"
 
-- name: "OpenAI: wait for both lenses"
-  ansible.builtin.async_status:
-    jid: "{{ item.ansible_job_id }}"
-  loop:
-    - "{{ _openai_security_job }}"
-    - "{{ _openai_review_job }}"
-  register: _openai_lens_jobs
-  until: _openai_lens_jobs.finished
-  retries: "{{ ((openai_lens_async_seconds | int) / 5) | round(0, 'ceil') | int }}"
-  delay: 5
+    - name: "OpenAI: dispatch the Review agent"
+      aknochow.openai.chat:
+        base_url: "{{ openai_base_url }}"
+        api_key: "{{ openai_api_key | default(omit, true) }}"
+        model: "{{ review_openai_model }}"
+        reasoning_effort: "{{ review_openai_model | openai_lens_reasoning_effort(review_openai_lens_reasoning_effort) | default(omit, true) }}"
+        max_completion_tokens: "{{ review_openai_max_completion_tokens }}"
+        timeout: "{{ openai_timeout }}"
+        llama_server_mode: "{{ review_openai_llama_server_mode | bool }}"
+        messages:
+          - role: "{{ openai_base_url | openai_instruction_role(review_openai_instruction_role) }}"
+            content: "{{ review_system_prompt }}"
+          - role: user
+            content: "Review this diff per your instructions."
+        response_format:
+          type: json_schema
+          json_schema:
+            name: code_review_findings
+            strict: true
+            schema: "{{ review_findings_schema }}"
+      async: "{{ openai_lens_async_seconds }}"
+      poll: 0
+      register: _openai_review_job
+
+    - name: "OpenAI: wait for both lenses"
+      ansible.builtin.async_status:
+        jid: "{{ item.ansible_job_id }}"
+      loop:
+        - "{{ _openai_security_job }}"
+        - "{{ _openai_review_job }}"
+      register: _openai_lens_jobs
+      until: _openai_lens_jobs.finished
+      retries: "{{ ((openai_lens_async_seconds | int) / 5) | round(0, 'ceil') | int }}"
+      delay: 5
+  always:
+    - name: "OpenAI: remove the lens job files"
+      ansible.builtin.include_tasks: remove_async_lens_jobs.yml
+      vars:
+        async_lens_jobs:
+          - "{{ _openai_security_job }}"
+          - "{{ _openai_review_job }}"
+        async_lens_job_seconds: "{{ openai_lens_async_seconds }}"
 
 - name: "OpenAI: collect both lens results"
   ansible.builtin.set_fact:

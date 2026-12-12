@@ -92,6 +92,10 @@
         'Total thinking tokens: ' + (pipeline_total_thinking_tokens | int | string),
         'Estimated cost: $' + ('%.4f' | format(pipeline_call_costs | map('float') | sum))
           + (' (API-equivalent; the subscription is not billed per call)' if agent_family | default('') == 'claude_cli' else ''),
+        'Explore tool calls: ' + (pipeline_explore_tool_calls | default(0) | int | string),
+        'Verify tool calls: ' + (pipeline_verify_tool_calls | default(0) | int | string),
       ] + ([
+        'Last rate-limit event: ' + (pipeline_claude_cli_rate_limit | to_json)
+      ] if pipeline_claude_cli_rate_limit | default(none) is mapping else []) + ([
         'WARNING: no pricing data on file for: ' + (pipeline_unpriced_models | join(', ')) + ' — those calls are excluded from the cost estimate'
       ] if pipeline_unpriced_models else []) }}

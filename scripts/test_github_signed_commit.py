@@ -55,6 +55,39 @@ def test_file_changes_refuse_a_directory_and_an_empty_list(tmp_path):
         signed.file_changes([], tmp_path)
 
 
+def test_file_changes_refuse_a_path_outside_the_allow_list(tmp_path):
+    (tmp_path / "uv.lock").write_text("x", encoding="utf-8")
+    (tmp_path / "evil.yml").write_text("x", encoding="utf-8")
+    allowed = frozenset({"uv.lock"})
+    assert [a["path"] for a in signed.file_changes(["uv.lock"], tmp_path, allowed)["additions"]] == ["uv.lock"]
+    with pytest.raises(ValueError, match="not an allowed path"):
+        signed.file_changes(["uv.lock", "evil.yml"], tmp_path, allowed)
+
+
+def test_file_changes_refuse_a_symbolic_link(tmp_path):
+    (tmp_path / "target").write_text("secret", encoding="utf-8")
+    (tmp_path / "uv.lock").symlink_to(tmp_path / "target")
+    with pytest.raises(ValueError, match="symbolic link"):
+        signed.file_changes(["uv.lock"], tmp_path)
+
+
+def test_main_reads_files_from_root_and_applies_the_allow_list(tmp_path, monkeypatch, capsys):
+    (tmp_path / "uv.lock").write_text("x", encoding="utf-8")
+    monkeypatch.setenv("GH_TOKEN", "t")
+    seen = {}
+
+    def fake_commit(request, repo, branch, base, headline, body, paths, root, allowed):
+        seen.update(root=root, allowed=allowed, paths=paths)
+        return "c" * 40
+
+    monkeypatch.setattr(signed, "signed_commit", fake_commit)
+    argv = ["--repo", "o/r", "--branch", "b", "--base", BASE, "--headline", "h"]
+    assert signed.main([*argv, "--root", str(tmp_path), "--allow", "uv.lock", "uv.lock"]) == 0
+    assert seen == {"root": tmp_path, "allowed": frozenset({"uv.lock"}), "paths": ["uv.lock"]}
+    assert signed.main([*argv, "uv.lock"]) == 0
+    assert seen["allowed"] is None
+
+
 def test_signed_commit_resets_an_existing_branch_then_commits_on_base(tmp_path):
     (tmp_path / "f.txt").write_text("x", encoding="utf-8")
     api = FakeApi(branch_exists=True)

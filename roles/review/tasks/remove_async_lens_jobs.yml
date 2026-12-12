@@ -1,0 +1,41 @@
+---
+# Remove the controller's async job files for a lens dispatch.
+#
+# Each async job writes ~/.ansible_async/<jid> with the module's
+# arguments (the system prompts, with the diff under review) and the
+# model's findings. Nothing reads the file once the wait has registered
+# its result, so every lens dispatch includes this from an always
+# section, after a success, a failed wait or a failed dispatch.
+#
+# A job that is still running rewrites its file when it ends, so this
+# waits for a started job first; a cleanup before that would not stick.
+# A job that never started (an empty dict, or a skipped task's result)
+# has no ansible_job_id and is passed over. Nothing here fails the run:
+# a lost cleanup must not hide the dispatch's own error.
+#
+# Vars:
+#   async_lens_jobs          the registered dispatch results, started or not
+#   async_lens_job_seconds   the dispatches' async limit, which bounds the wait
+
+- name: Let any started lens job finish
+  when: item.ansible_job_id is defined
+  ansible.builtin.async_status:
+    jid: "{{ item.ansible_job_id }}"
+  loop: "{{ async_lens_jobs }}"
+  loop_control:
+    label: "{{ item.ansible_job_id | default('not started') }}"
+  register: _async_lens_jobs_done
+  until: _async_lens_jobs_done.finished | default(true)
+  retries: "{{ ((async_lens_job_seconds | int) / 5) | round(0, 'ceil') | int }}"
+  delay: 5
+  failed_when: false
+
+- name: Remove the lens job files
+  when: item.ansible_job_id is defined
+  ansible.builtin.async_status:
+    jid: "{{ item.ansible_job_id }}"
+    mode: cleanup
+  loop: "{{ async_lens_jobs }}"
+  loop_control:
+    label: "{{ item.ansible_job_id | default('not started') }}"
+  failed_when: false

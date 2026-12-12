@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import urllib.error
 from pathlib import Path
@@ -236,29 +237,41 @@ def _load(path: Path) -> dict:
     return document
 
 
-def test_workflow_checks_the_pins_before_minting_and_commits_through_the_api():
+def test_workflow_refreshes_without_credentials_and_publishes_from_a_fresh_job():
     document = _load(WORKFLOW)
     assert document["permissions"] == {"contents": "read"}
     assert document["on"]["schedule"] == [{"cron": "17 7 * * 1"}]
     assert "workflow_dispatch" in document["on"]
-    job = document["jobs"]["bump"]
-    assert "default_branch" in job["if"]
-    assert job["environment"] == "plaibook-crew"
-    steps = job["steps"]
-    names = [step["name"] for step in steps]
-    order = ["Refresh the pins", "Check the pins agree", "Mint a plai-crew installation token"]
+    refresh, publish = document["jobs"]["refresh"], document["jobs"]["publish"]
+    # The job that runs code from new PyPI releases holds no secret and no environment.
+    assert "environment" not in refresh
+    assert "secrets." not in yaml.safe_dump(refresh)
+    assert "permissions" not in refresh
+    names = [step["name"] for step in refresh["steps"]]
+    order = ["Refresh the pins", "Check the pins agree", "Collect the changed files", "Upload the changed files"]
     assert [names.index(name) for name in order] == sorted(names.index(name) for name in order)
-    check = steps[names.index("Check the pins agree")]["run"]
-    assert "scripts/test_sdk_pins_match_image.py" in check
-    mint = names.index("Mint a plai-crew installation token")
-    for step in steps[:mint]:
-        assert "secrets." not in yaml.safe_dump(step)
-    assert "--permission contents=write" in steps[mint]["run"]
-    assert "--permission pull_requests=write" in steps[mint]["run"]
-    assert "workflows" not in steps[mint]["run"]
-    publish = steps[names.index("Open or update the pull request")]["run"]
-    assert "scripts/github_signed_commit.py" in publish
-    assert "/tmp/provider-sdk-paths" in publish
-    assert "git push" not in publish
-    assert "git commit" not in publish
-    assert "chore/bump-provider-sdks" in publish
+    assert "scripts/test_sdk_pins_match_image.py" in refresh["steps"][names.index("Check the pins agree")]["run"]
+    # The publishing job gets the key, on a fresh runner, and runs no resolver or build.
+    assert publish["needs"] == "refresh"
+    assert "needs.refresh.outputs.moved == 'true'" in publish["if"]
+    assert "default_branch" in publish["if"]
+    assert publish["environment"] == "plaibook-crew"
+    dumped = yaml.safe_dump(publish["steps"])
+    for runner in ("uv ", "uv\n", "pip ", "pytest", "setup-uv", "--write"):
+        assert runner not in dumped
+    steps = {step["name"]: step for step in publish["steps"]}
+    mint = steps["Mint a plai-crew installation token"]["run"]
+    assert "--permission contents=write" in mint
+    assert "--permission pull_requests=write" in mint
+    assert "workflows" not in mint
+    run = steps["Open or update the pull request"]["run"]
+    assert "scripts/github_signed_commit.py" in run
+    assert '--root "${out}/files"' in run
+    assert "git push" not in run
+    assert "git commit" not in run
+    assert "chore/bump-provider-sdks" in run
+    # Only the files the bump script owns can reach the commit.
+    allowed = re.findall(r"--allow (\S+)", run)
+    assert sorted(allowed) == sorted(bump.COMMIT_PATHS)
+    # An open PR gets the new body, not only the new commit.
+    assert '-F "body=@${out}/pr.md"' in run

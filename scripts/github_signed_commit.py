@@ -6,6 +6,8 @@ GraphQL createCommitOnBranch mutation and an App installation token is signed
 by GitHub and shows as Verified. This script points the branch at --base,
 creating it if needed, then commits the named paths from the working tree on
 top. A named path that no longer exists on disk is committed as a deletion.
+--root reads the files from another directory, such as a downloaded artifact,
+and each --allow names a path the commit may touch.
 The token comes from GH_TOKEN and is never printed.
 """
 
@@ -60,12 +62,20 @@ def check_path(name: str) -> str:
     return str(path)
 
 
-def file_changes(paths: list[str], root: Path) -> dict[str, list[dict[str, str]]]:
+def file_changes(
+    paths: list[str], root: Path, allowed: frozenset[str] | None = None
+) -> dict[str, list[dict[str, str]]]:
     additions, deletions = [], []
     for name in paths:
         name = check_path(name)
+        if allowed is not None and name not in allowed:
+            raise ValueError(f"{name} is not an allowed path")
         local = root / name
+        if local.is_symlink():
+            raise ValueError(f"{name} is a symbolic link")
         if local.is_file():
+            # GitHub's schema types FileAddition.contents as Base64String ("The base64
+            # encoded contents of the file"), so the bytes are sent encoded, not as text.
             contents = base64.b64encode(local.read_bytes()).decode("ascii")
             additions.append({"path": name, "contents": contents})
         elif local.exists():
@@ -107,8 +117,9 @@ def signed_commit(
     body: str,
     paths: list[str],
     root: Path,
+    allowed: frozenset[str] | None = None,
 ) -> str:
-    changes = file_changes(paths, root)
+    changes = file_changes(paths, root, allowed)
     reset_branch(request, repo, branch, base)
     variables = {"input": commit_input(repo, branch, base, headline, body, changes)}
     result = request("POST", "/graphql", {"query": MUTATION, "variables": variables})
@@ -125,6 +136,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", required=True, help="full SHA the branch starts from")
     parser.add_argument("--headline", required=True, help="commit subject")
     parser.add_argument("--body", default="", help="commit body")
+    parser.add_argument("--root", type=Path, help="directory to read the files from (default: the current one)")
+    parser.add_argument(
+        "--allow", action="append", default=None, help="a path the commit may touch (repeatable; default: any)"
+    )
     parser.add_argument("paths", nargs="+", help="repository-relative paths to commit")
     args = parser.parse_args(argv)
     token = os.environ.get("GH_TOKEN", "")
@@ -141,7 +156,8 @@ def main(argv: list[str] | None = None) -> int:
             args.headline,
             args.body,
             args.paths,
-            Path.cwd(),
+            args.root or Path.cwd(),
+            frozenset(args.allow) if args.allow is not None else None,
         )
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"error: {exc}", file=sys.stderr)

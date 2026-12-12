@@ -2699,3 +2699,38 @@ def test_format_pretty_omits_an_unknown_provider():
     from plaibook.summary import format_pretty as render
 
     assert "provider:" not in render({"agent_family": "unknown", "targets": []})
+
+
+def test_footer_reports_the_last_rate_limit_event():
+    pretty = format_pretty(
+        {
+            "status": "ok",
+            "rate_limit": {
+                "status": "allowed_warning",
+                "rate_limit_type": "five_hour",
+                "utilization": 0.82,
+                "resets_at": 1767225600,
+                "overage_status": None,
+            },
+            "targets": [],
+        }
+    )
+    line = next(text for text in pretty.splitlines() if text.startswith("  quota: "))
+    assert line.startswith("  quota: five_hour window, near the limit, 82% used, resets 20")
+
+
+def test_footer_quota_line_skips_fields_the_event_left_out():
+    pretty = format_pretty(
+        {
+            "status": "ok",
+            "rate_limit": {"status": "allowed", "rate_limit_type": "five_hour", "utilization": None},
+            "targets": [],
+        }
+    )
+    assert "  quota: five_hour window, within the limit" in pretty.splitlines()
+
+
+def test_footer_has_no_quota_line_without_an_event():
+    for event in (None, {}, "five_hour"):
+        pretty = format_pretty({"status": "ok", "rate_limit": event, "targets": []})
+        assert "quota:" not in pretty
