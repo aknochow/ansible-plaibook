@@ -33,6 +33,9 @@
               # The local date and time; the hour depends on the runner's timezone.
               - "ansible_failed_result.msg is search('resets at [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}')"
               - "'No other provider was called' in ansible_failed_result.msg"
+              # The event is kept for the footer and last_run before the stop.
+              - pipeline_claude_cli_rate_limit.rate_limit_type == 'five_hour'
+              - pipeline_claude_cli_rate_limit.status == 'rejected'
 
     - name: A limit with no rate-limit event says the reset time is unknown
       block:
@@ -53,6 +56,8 @@
             that:
               - "'usage limit reached during the explore call' in ansible_failed_result.msg"
               - "'reset time not reported' in ansible_failed_result.msg"
+              # A call with no event leaves the previous one in place.
+              - pipeline_claude_cli_rate_limit.status == 'rejected'
 
     - name: Any other failure is re-raised with its own message
       block:
