@@ -96,27 +96,21 @@ def test_main_fails_when_the_registry_gives_no_digest(monkeypatch, tmp_path, cap
     assert (root / bump.EE).read_text(encoding="utf-8") == EE_TEXT
 
 
-def test_bump_workflow_verifies_the_signature_before_minting_a_token():
+def test_bump_workflow_verifies_the_signature_before_uploading_the_change():
     document = _load(ROOT / ".github" / "workflows" / "bump-ee-base.yml")
     assert document["permissions"] == {"contents": "read"}
-    job = document["jobs"]["bump"]
-    assert "default_branch" in job["if"]
-    assert job["environment"] == "plaibook-crew"
-    steps = job["steps"]
-    names = [step["name"] for step in steps]
-    assert names.index("Install cosign") < names.index("Verify the base image signature")
-    assert names.index("Refresh the pin") < names.index("Verify the base image signature")
-    assert names.index("Verify the base image signature") < names.index("Mint a plai-crew installation token")
-    verify = steps[names.index("Verify the base image signature")]
-    assert verify["run"] == "scripts/ee_verify_base.sh"
-    mint = steps[names.index("Mint a plai-crew installation token")]
+    refresh = document["jobs"]["refresh"]
+    assert "default_branch" in refresh["if"]
+    names = [step["name"] for step in refresh["steps"]]
+    order = ["Install cosign", "Refresh the pin", "Verify the base image signature", "Upload the changed files"]
+    assert [names.index(name) for name in order] == sorted(names.index(name) for name in order)
+    assert refresh["steps"][names.index("Verify the base image signature")]["run"] == "scripts/ee_verify_base.sh"
+    assert sorted(bump.COMMIT_PATHS) == sorted((bump.EE, *bump.QUOTING))
+    publish = document["jobs"]["publish"]
+    mint = next(step for step in publish["steps"] if step["name"] == "Mint a plai-crew installation token")
     assert "PLAI_CREW_PRIVATE_KEY" in mint["env"]
-    for step in steps[: names.index("Mint a plai-crew installation token")]:
-        assert "secrets." not in yaml.safe_dump(step)
-    run = steps[names.index("Open or update the pull request")]["run"]
+    run = next(step["run"] for step in publish["steps"] if step["name"] == "Open or update the pull request")
     assert "git add -u" not in run
-    for name in (bump.EE, *bump.QUOTING):
-        assert name in run
     assert "chore/bump-ee-base" in run
 
 

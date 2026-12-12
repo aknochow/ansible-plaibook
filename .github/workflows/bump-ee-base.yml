@@ -1,8 +1,11 @@
 name: Bump EE base digest
 
 # Opens a pull request when the Hummingbird base in execution-environment.yml
-# has a newer index digest. Red Hat's signature on the new digest is checked
-# before a token is minted, so an unsigned digest never reaches a pull request.
+# has a newer index digest. Red Hat's signature on the new digest is checked in
+# a job that holds no credentials, so an unsigned digest never reaches a pull
+# request. A second job, on a fresh runner, takes only the changed files from
+# that job's artifact, refuses any path outside the list below, and commits them
+# through the GitHub API, so GitHub signs the commit.
 # ee.yml then builds and smokes the image on that pull request.
 # The token comes from the same plai-crew installation as the other bumps.
 # The branch below is bot-owned. Do not commit onto it.
@@ -20,12 +23,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  bump:
-    name: Bump the Hummingbird base digest
-    # A manual run on another branch must not get the App key.
+  refresh:
+    name: Refresh the Hummingbird base digest
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
-    environment: plaibook-crew
+    outputs:
+      moved: ${{ steps.collect.outputs.moved }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v4.2.2
@@ -41,7 +44,8 @@ jobs:
         id: refresh
         run: |
           set -euo pipefail
-          python3 scripts/bump_ee_base.py --write --pr-body /tmp/ee-base-pr.md
+          mkdir -p "${RUNNER_TEMP}/ee-base-bump/files"
+          python3 scripts/bump_ee_base.py --write --pr-body "${RUNNER_TEMP}/ee-base-bump/pr.md"
           if git diff --quiet; then
             echo "moved=false" >> "$GITHUB_OUTPUT"
           else
@@ -52,9 +56,61 @@ jobs:
         if: steps.refresh.outputs.moved == 'true'
         run: scripts/ee_verify_base.sh
 
+      - name: Collect the changed files
+        id: collect
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/ee-base-bump"
+          git diff --name-only > "${out}/paths"
+          if [ ! -s "${out}/paths" ]; then
+            echo "Nothing moved."
+            echo "moved=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A bump only rewrites files; anything else stops the run.
+          while IFS= read -r path; do
+            if [ ! -f "${path}" ] || [ -L "${path}" ]; then
+              echo "::error::${path} is not a regular file"
+              exit 1
+            fi
+            install -D -m 0644 "${path}" "${out}/files/${path}"
+          done < "${out}/paths"
+          echo "moved=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the changed files
+        if: steps.collect.outputs.moved == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: ee-base-bump
+          path: ${{ runner.temp }}/ee-base-bump/
+          if-no-files-found: error
+          # The action skips dot paths such as .github/ by default.
+          include-hidden-files: true
+          retention-days: 1
+
+  publish:
+    name: Open the EE base pull request
+    needs: refresh
+    # A manual run on another branch must not get the App key.
+    if: >-
+      needs.refresh.outputs.moved == 'true' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    environment: plaibook-crew
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Download the changed files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: ee-base-bump
+          path: ${{ runner.temp }}/ee-base-bump
+
       - name: Mint a plai-crew installation token
         id: crew
-        if: steps.refresh.outputs.moved == 'true'
         env:
           PLAI_CREW_APP_ID: ${{ vars.PLAI_CREW_APP_ID }}
           PLAI_CREW_PRIVATE_KEY: ${{ secrets.PLAI_CREW_PRIVATE_KEY }}
@@ -70,27 +126,35 @@ jobs:
           echo "token=${token}" >> "$GITHUB_OUTPUT"
 
       - name: Open or update the pull request
-        if: steps.refresh.outputs.moved == 'true'
         env:
           GH_TOKEN: ${{ steps.crew.outputs.token }}
         run: |
           set -euo pipefail
-          git config user.name "plai-crew[bot]"
-          git config user.email "5277323+plai-crew[bot]@users.noreply.github.com"
-          git checkout -B chore/bump-ee-base
-          git add \
-            execution-environment.yml \
-            scripts/test_ee_image.py
-          git commit -s -m "chore(deps): bump the EE base digest"
-          gh auth setup-git
-          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
-          git push --force-with-lease origin chore/bump-ee-base
+          out="${RUNNER_TEMP}/ee-base-bump"
+          # GitHub signs the API commit; a CLI push from this job would be unsigned.
+          # The scripts come from this checkout, not the artifact. The allow list
+          # matches COMMIT_PATHS in the bump script (a test checks it).
+          mapfile -t paths < "${out}/paths"
+          python3 scripts/github_signed_commit.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --branch chore/bump-ee-base \
+            --base "$GITHUB_SHA" \
+            --headline "chore(deps): bump the EE base digest" \
+            --body "Signed-off-by: plai-crew[bot] <5277323+plai-crew[bot]@users.noreply.github.com>" \
+            --root "${out}/files" \
+            --no-delete \
+            --allow execution-environment.yml \
+            --allow scripts/test_ee_image.py \
+            "${paths[@]}"
           # REST: gh pr list uses GraphQL.
           existing="$(gh api "repos/${GITHUB_REPOSITORY}/pulls?head=${GITHUB_REPOSITORY_OWNER}:chore/bump-ee-base&state=open" --jq '.[0].number // empty')"
           if [ -n "${existing}" ]; then
+            # The pins may have moved since the PR opened, so refresh its body too.
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/pulls/${existing}" -F "body=@${out}/pr.md" > /dev/null
             echo "Updated existing PR #${existing}"
             exit 0
           fi
           gh pr create \
+            --head chore/bump-ee-base \
             --title "chore(deps): bump the EE base digest" \
-            --body-file /tmp/ee-base-pr.md
+            --body-file "${out}/pr.md"

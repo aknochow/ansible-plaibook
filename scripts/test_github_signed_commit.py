@@ -2,10 +2,16 @@
 from __future__ import annotations
 
 import base64
+import re
 import urllib.error
+from pathlib import Path
 
+import bump_ee_base
+import bump_openshell_pins
+import bump_provider_sdks
 import github_signed_commit as signed
 import pytest
+import yaml
 
 BASE = "a" * 40
 
@@ -61,6 +67,15 @@ def test_file_changes_refuse_a_path_outside_the_allow_list(tmp_path):
         signed.file_changes(["uv.lock", "evil.yml"], tmp_path, allowed)
 
 
+def test_file_changes_refuse_a_missing_path_when_deletions_are_off(tmp_path):
+    (tmp_path / ".github").mkdir()
+    (tmp_path / ".github" / "pins.env").write_text("x", encoding="utf-8")
+    changes = signed.file_changes([".github/pins.env"], tmp_path, delete=False)
+    assert [a["path"] for a in changes["additions"]] == [".github/pins.env"]
+    with pytest.raises(ValueError, match="deletions are refused"):
+        signed.file_changes([".github/pins.env", "uv.lock"], tmp_path, delete=False)
+
+
 def test_file_changes_refuse_a_symbolic_link(tmp_path):
     (tmp_path / "target").write_text("secret", encoding="utf-8")
     (tmp_path / "uv.lock").symlink_to(tmp_path / "target")
@@ -73,16 +88,17 @@ def test_main_reads_files_from_root_and_applies_the_allow_list(tmp_path, monkeyp
     monkeypatch.setenv("GH_TOKEN", "t")
     seen = {}
 
-    def fake_commit(request, repo, branch, base, headline, body, paths, root, allowed):
-        seen.update(root=root, allowed=allowed, paths=paths)
+    def fake_commit(request, repo, branch, base, headline, body, paths, root, allowed, delete):
+        seen.update(root=root, allowed=allowed, paths=paths, delete=delete)
         return "c" * 40
 
     monkeypatch.setattr(signed, "signed_commit", fake_commit)
     argv = ["--repo", "o/r", "--branch", "b", "--base", BASE, "--headline", "h"]
-    assert signed.main([*argv, "--root", str(tmp_path), "--allow", "uv.lock", "uv.lock"]) == 0
-    assert seen == {"root": tmp_path, "allowed": frozenset({"uv.lock"}), "paths": ["uv.lock"]}
+    assert signed.main([*argv, "--root", str(tmp_path), "--allow", "uv.lock", "--no-delete", "uv.lock"]) == 0
+    assert seen == {"root": tmp_path, "allowed": frozenset({"uv.lock"}), "paths": ["uv.lock"], "delete": False}
     assert signed.main([*argv, "uv.lock"]) == 0
     assert seen["allowed"] is None
+    assert seen["delete"] is True
 
 
 def test_signed_commit_resets_an_existing_branch_then_commits_on_base(tmp_path):
@@ -125,3 +141,50 @@ def test_main_needs_a_token(monkeypatch, capsys):
     monkeypatch.delenv("GH_TOKEN", raising=False)
     assert signed.main(["--repo", "o/r", "--branch", "b", "--base", BASE, "--headline", "s", "f"]) == 1
     assert "GH_TOKEN" in capsys.readouterr().err
+
+
+def test_bump_workflows_commit_through_the_api():
+    """plai-crew's bump commits go through createCommitOnBranch, so GitHub signs them."""
+    workflows = Path(__file__).resolve().parent.parent / ".github" / "workflows"
+    bumps = {
+        "bump-openshell-pins.yml": ("chore/bump-openshell-pins", bump_openshell_pins),
+        "bump-ee-base.yml": ("chore/bump-ee-base", bump_ee_base),
+        "bump-provider-sdks.yml": ("chore/bump-provider-sdks", bump_provider_sdks),
+    }
+    for name, (branch, script) in bumps.items():
+        jobs = yaml.safe_load((workflows / name).read_text(encoding="utf-8"))["jobs"]
+        refresh, publish = jobs["refresh"], jobs["publish"]
+        # The job that resolves, compiles or verifies holds no credentials.
+        assert "environment" not in refresh, name
+        assert "permissions" not in refresh, name
+        assert "secrets." not in yaml.safe_dump(refresh), name
+        # The job with the App key runs on a fresh runner after it, and runs no resolver or build.
+        assert publish["needs"] == "refresh", name
+        assert "needs.refresh.outputs.moved == 'true'" in publish["if"], name
+        assert "default_branch" in publish["if"], name
+        assert publish["environment"] == "plaibook-crew", name
+        dumped = yaml.safe_dump(publish["steps"])
+        for runner in ("uv ", "pip ", "pytest", "setup-uv", "cosign", "--write"):
+            assert runner not in dumped, (name, runner)
+        steps = {step["name"]: step for step in publish["steps"]}
+        mint = steps["Mint a plai-crew installation token"]["run"]
+        assert "--permission contents=write" in mint, name
+        assert "--permission pull_requests=write" in mint, name
+        assert "workflows" not in mint, name
+        run = steps["Open or update the pull request"]["run"]
+        commands = [line.strip() for line in run.splitlines() if not line.strip().startswith("#")]
+        assert any(line.startswith("python3 scripts/github_signed_commit.py") for line in commands), name
+        assert not any(re.match(r"git (push|commit|checkout)\b", line) for line in commands), name
+        assert f"--branch {branch}" in run, name
+        assert '--base "$GITHUB_SHA"' in run, name
+        assert f"--head {branch}" in run, name
+        assert '--root "${out}/files"' in run, name
+        # A bump never deletes, so a file missing from the artifact fails the commit.
+        assert "--no-delete" in run, name
+        # upload-artifact drops dot paths such as .github/ unless told to keep them.
+        upload = next(step for step in refresh["steps"] if step["name"] == "Upload the changed files")
+        assert upload["with"]["include-hidden-files"] is True, name
+        # Only the files the bump script owns can reach the commit.
+        assert sorted(re.findall(r"--allow (\S+)", run)) == sorted(script.COMMIT_PATHS), name
+        # An open PR gets the new body, not only the new commit.
+        assert '-F "body=@${out}/pr.md"' in run, name

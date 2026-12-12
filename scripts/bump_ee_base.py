@@ -19,6 +19,8 @@ ROOT = Path(__file__).resolve().parent.parent
 EE = "execution-environment.yml"
 # Files that quote the digest, besides execution-environment.yml.
 QUOTING = ("scripts/test_ee_image.py",)
+# Every file a bump may change. bump-ee-base.yml commits nothing else.
+COMMIT_PATHS = (EE, *QUOTING)
 REGISTRY = "registry.access.redhat.com"
 TIMEOUT_SECONDS = 60
 INDEX_TYPES = (
