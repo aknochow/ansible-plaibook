@@ -4,8 +4,9 @@
 ``ensure_provider_sdk`` installs the hashed pin whenever the interpreter has
 another version. Inside the execution environment that install runs as a
 non-root uid against root-owned site-packages, so a drifted pin breaks every
-review there. A Dependabot bump to ``execution-environment-requirements.in``
-has to move the hashed file in the same pull request.
+review there. A bump to ``execution-environment-requirements.in`` has to move
+the hashed file in the same pull request. Dependabot cannot, so it ignores
+these SDKs: bump-provider-sdks.yml and bump-openshell-pins.yml move them.
 """
 
 from __future__ import annotations
@@ -13,6 +14,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import bump_provider_sdks
+import yaml
 from packaging.markers import Marker
 
 from plaibook.pip_hashed import pinned_versions
@@ -101,3 +104,20 @@ def test_the_image_pins_every_provider_sdk():
 
 def test_uv_lock_carries_the_plaibook_sdk_dependencies():
     assert IN_LOCK <= set(_lock_versions())
+
+
+def _dependabot_uv_ignores() -> set[str]:
+    document = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
+    uv = next(item for item in document["updates"] if item["package-ecosystem"] == "uv")
+    return {item["dependency-name"] for item in uv.get("ignore", [])}
+
+
+def test_dependabot_ignores_every_checked_sdk():
+    """A Dependabot bump of one of these fails this file's pin check, so Dependabot must not open one."""
+    assert set(SDKS) <= _dependabot_uv_ignores()
+
+
+def test_a_bump_workflow_owns_every_checked_sdk():
+    assert set(bump_provider_sdks.SDKS) | {"openshell"} == set(SDKS)
+    for dist, sdk in bump_provider_sdks.SDKS.items():
+        assert sdk.hashed_in == SDKS[dist][1]

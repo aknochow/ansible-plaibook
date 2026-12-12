@@ -32,7 +32,7 @@ ansible-navigator run review.yml \
 
 The image sets `PLAIBOOK_EE=1`, and `review.yml` defaults `review_runtime_from_image` to true when it sees it. A job template or navigator run then uses the image's collections and provider SDKs and installs nothing, so it needs no extra var. Without that, `ensure_provider_sdk` would try to install the hashed SDK pin as uid 1000 into the image's root-owned site-packages, and the run would stop before any lens. `-e review_runtime_from_image=false` still forces the per-run installs. An image built before `PLAIBOOK_EE` was added needs `-e review_runtime_from_image=true`.
 
-The provider SDK pins in the image match `plaibook/hashed`, which is what the per-run install uses. `scripts/test_sdk_pins_match_image.py` fails CI when they drift. See [Dependency map](dependency-map.md#execution-environment-pins).
+The provider SDK pins in the image match `plaibook/hashed`, which is what the per-run install uses. `scripts/test_sdk_pins_match_image.py` fails CI when they drift. Dependabot does not bump them; `bump-provider-sdks.yml` moves both together each week. See [Dependency map](dependency-map.md#execution-environment-pins).
 
 Pass the same extra vars you would pass to `ansible-playbook` (`-e review_type=commit`, and so on). GitHub, GitLab, and OpenShell credentials are job inputs. They are not baked into the image. `ssh_proxy.py` and OpenShell certs are not in the image either.
 

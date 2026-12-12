@@ -62,7 +62,12 @@ provider collection, and a provider collection does not import OpenShell.
    collection range at the SHA in rule 1. The provider SDK pins in
    the image and in `plaibook/hashed` are the same version:
    `scripts/test_sdk_pins_match_image.py` fails when they differ, so a
-   bump to one moves the other in the same pull request.
+   bump to one moves the other in the same pull request. Dependabot
+   ignores these SDKs and openshell. `bump-provider-sdks.yml` runs
+   `scripts/bump_provider_sdks.py` every Monday and opens one plai-crew
+   pull request that moves the image pins, the hashed pins and this
+   map together. The commit is made through the GitHub API, so it is
+   signed.
 5. OpenShell is three pins. The Python SDK, the gateway installer, and
    the sandbox image move separately. Matching the SDK to the gateway's
    major version is required. Copying one version number onto the
