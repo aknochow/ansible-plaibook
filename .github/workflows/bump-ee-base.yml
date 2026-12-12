@@ -67,11 +67,13 @@ jobs:
             echo "moved=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # A path the bump deleted stays out of files/ and is committed as a deletion.
+          # A bump only rewrites files; anything else stops the run.
           while IFS= read -r path; do
-            if [ -f "${path}" ]; then
-              install -D -m 0644 "${path}" "${out}/files/${path}"
+            if [ ! -f "${path}" ] || [ -L "${path}" ]; then
+              echo "::error::${path} is not a regular file"
+              exit 1
             fi
+            install -D -m 0644 "${path}" "${out}/files/${path}"
           done < "${out}/paths"
           echo "moved=true" >> "$GITHUB_OUTPUT"
 
@@ -82,6 +84,8 @@ jobs:
           name: ee-base-bump
           path: ${{ runner.temp }}/ee-base-bump/
           if-no-files-found: error
+          # The action skips dot paths such as .github/ by default.
+          include-hidden-files: true
           retention-days: 1
 
   publish:
@@ -138,6 +142,7 @@ jobs:
             --headline "chore(deps): bump the EE base digest" \
             --body "Signed-off-by: plai-crew[bot] <5277323+plai-crew[bot]@users.noreply.github.com>" \
             --root "${out}/files" \
+            --no-delete \
             --allow execution-environment.yml \
             --allow scripts/test_ee_image.py \
             "${paths[@]}"
