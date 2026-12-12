@@ -189,32 +189,13 @@
   # have finished and this is one status check each. failed_when: false
   # because status and cleanup fail on a job whose file is already gone.
   always:
-    - name: "Claude CLI: let any started lens job finish"
-      when: item.ansible_job_id is defined
-      ansible.builtin.async_status:
-        jid: "{{ item.ansible_job_id }}"
-      loop:
-        - "{{ _claude_cli_security_job }}"
-        - "{{ _claude_cli_review_job }}"
-      loop_control:
-        label: "{{ item.ansible_job_id | default('not started') }}"
-      register: _claude_cli_lens_jobs_done
-      until: _claude_cli_lens_jobs_done.finished | default(true)
-      retries: "{{ ((review_claude_cli_lens_async_seconds | int) / 5) | round(0, 'ceil') | int }}"
-      delay: 5
-      failed_when: false
-
     - name: "Claude CLI: remove the lens job files"
-      when: item.ansible_job_id is defined
-      ansible.builtin.async_status:
-        jid: "{{ item.ansible_job_id }}"
-        mode: cleanup
-      loop:
-        - "{{ _claude_cli_security_job }}"
-        - "{{ _claude_cli_review_job }}"
-      loop_control:
-        label: "{{ item.ansible_job_id | default('not started') }}"
-      failed_when: false
+      ansible.builtin.include_tasks: remove_async_lens_jobs.yml
+      vars:
+        async_lens_jobs:
+          - "{{ _claude_cli_security_job }}"
+          - "{{ _claude_cli_review_job }}"
+        async_lens_job_seconds: "{{ review_claude_cli_lens_async_seconds }}"
 
 - name: "Claude CLI: collect both lens results and stop on a limit or a failed call"
   ansible.builtin.include_tasks: claude_cli_lens_jobs_check.yml

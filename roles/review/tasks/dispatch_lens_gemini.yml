@@ -43,78 +43,98 @@
 # tier1_lens_dispatch.yml's own precedent, but is never priced (no
 # sourced Gemini cache-tier rate in agent_pricing).
 
-- name: "Gemini: show the Security agent's request configuration"
-  ansible.builtin.debug:
-    msg: "{{ [
-      'backend: ' + gemini_backend,
-      'project_id: ' + (gemini_vertex_project if gemini_backend == 'vertex' else 'n/a'),
-      'location: ' + (gemini_vertex_location if gemini_backend == 'vertex' else 'n/a'),
-      'model: ' + review_gemini_model,
-      'max_output_tokens: ' + (review_gemini_max_output_tokens | string),
-      'thinking_level: ' + review_gemini_thinking_level,
-      'response_schema: security_findings_schema',
-      '',
-      '--- system prompt ---',
-      ] + security_system_prompt.split('\n') }}"
+# The dispatches and the wait run in one block, so its always section
+# removes the jobs' ~/.ansible_async files (prompts, diff and findings)
+# after a success or a failure; see remove_async_lens_jobs.yml. The job
+# facts are cleared first, so a job from an earlier target is not
+# removed twice.
+- name: "Gemini: clear the lens job facts"
+  ansible.builtin.set_fact:
+    _gemini_security_job: {}
+    _gemini_review_job: {}
 
-- name: "Gemini: dispatch the Security agent"
-  aknochow.gemini.generate:
-    backend: "{{ gemini_backend }}"
-    project_id: "{{ gemini_vertex_project if gemini_backend == 'vertex' else omit }}"
-    location: "{{ gemini_vertex_location if gemini_backend == 'vertex' else omit }}"
-    api_key: "{{ gemini_api_key if gemini_backend == 'api' else omit }}"
-    model: "{{ review_gemini_model }}"
-    timeout: "{{ review_gemini_timeout }}"
-    max_output_tokens: "{{ review_gemini_max_output_tokens }}"
-    thinking_level: "{{ review_gemini_thinking_level }}"
-    system_instruction: "{{ security_system_prompt }}"
-    contents: "Review this diff per your instructions."
-    response_schema: "{{ security_findings_schema | to_gemini_schema }}"
-  async: 600
-  poll: 0
-  register: _gemini_security_job
+- name: "Gemini: run both lenses, then remove their job files"
+  block:
+    - name: "Gemini: show the Security agent's request configuration"
+      ansible.builtin.debug:
+        msg: "{{ [
+          'backend: ' + gemini_backend,
+          'project_id: ' + (gemini_vertex_project if gemini_backend == 'vertex' else 'n/a'),
+          'location: ' + (gemini_vertex_location if gemini_backend == 'vertex' else 'n/a'),
+          'model: ' + review_gemini_model,
+          'max_output_tokens: ' + (review_gemini_max_output_tokens | string),
+          'thinking_level: ' + review_gemini_thinking_level,
+          'response_schema: security_findings_schema',
+          '',
+          '--- system prompt ---',
+          ] + security_system_prompt.split('\n') }}"
 
-- name: "Gemini: show the Review agent's request configuration"
-  ansible.builtin.debug:
-    msg: "{{ [
-      'backend: ' + gemini_backend,
-      'project_id: ' + (gemini_vertex_project if gemini_backend == 'vertex' else 'n/a'),
-      'location: ' + (gemini_vertex_location if gemini_backend == 'vertex' else 'n/a'),
-      'model: ' + review_gemini_model,
-      'max_output_tokens: ' + (review_gemini_max_output_tokens | string),
-      'thinking_level: ' + review_gemini_thinking_level,
-      'response_schema: review_findings_schema',
-      '',
-      '--- system prompt ---',
-      ] + review_system_prompt.split('\n') }}"
+    - name: "Gemini: dispatch the Security agent"
+      aknochow.gemini.generate:
+        backend: "{{ gemini_backend }}"
+        project_id: "{{ gemini_vertex_project if gemini_backend == 'vertex' else omit }}"
+        location: "{{ gemini_vertex_location if gemini_backend == 'vertex' else omit }}"
+        api_key: "{{ gemini_api_key if gemini_backend == 'api' else omit }}"
+        model: "{{ review_gemini_model }}"
+        timeout: "{{ review_gemini_timeout }}"
+        max_output_tokens: "{{ review_gemini_max_output_tokens }}"
+        thinking_level: "{{ review_gemini_thinking_level }}"
+        system_instruction: "{{ security_system_prompt }}"
+        contents: "Review this diff per your instructions."
+        response_schema: "{{ security_findings_schema | to_gemini_schema }}"
+      async: 600
+      poll: 0
+      register: _gemini_security_job
 
-- name: "Gemini: dispatch the Review agent"
-  aknochow.gemini.generate:
-    backend: "{{ gemini_backend }}"
-    project_id: "{{ gemini_vertex_project if gemini_backend == 'vertex' else omit }}"
-    location: "{{ gemini_vertex_location if gemini_backend == 'vertex' else omit }}"
-    api_key: "{{ gemini_api_key if gemini_backend == 'api' else omit }}"
-    model: "{{ review_gemini_model }}"
-    timeout: "{{ review_gemini_timeout }}"
-    max_output_tokens: "{{ review_gemini_max_output_tokens }}"
-    thinking_level: "{{ review_gemini_thinking_level }}"
-    system_instruction: "{{ review_system_prompt }}"
-    contents: "Review this diff per your instructions."
-    response_schema: "{{ review_findings_schema | to_gemini_schema }}"
-  async: 600
-  poll: 0
-  register: _gemini_review_job
+    - name: "Gemini: show the Review agent's request configuration"
+      ansible.builtin.debug:
+        msg: "{{ [
+          'backend: ' + gemini_backend,
+          'project_id: ' + (gemini_vertex_project if gemini_backend == 'vertex' else 'n/a'),
+          'location: ' + (gemini_vertex_location if gemini_backend == 'vertex' else 'n/a'),
+          'model: ' + review_gemini_model,
+          'max_output_tokens: ' + (review_gemini_max_output_tokens | string),
+          'thinking_level: ' + review_gemini_thinking_level,
+          'response_schema: review_findings_schema',
+          '',
+          '--- system prompt ---',
+          ] + review_system_prompt.split('\n') }}"
 
-- name: "Gemini: wait for both lenses"
-  ansible.builtin.async_status:
-    jid: "{{ item.ansible_job_id }}"
-  loop:
-    - "{{ _gemini_security_job }}"
-    - "{{ _gemini_review_job }}"
-  register: _gemini_lens_jobs
-  until: _gemini_lens_jobs.finished
-  retries: 120
-  delay: 5
+    - name: "Gemini: dispatch the Review agent"
+      aknochow.gemini.generate:
+        backend: "{{ gemini_backend }}"
+        project_id: "{{ gemini_vertex_project if gemini_backend == 'vertex' else omit }}"
+        location: "{{ gemini_vertex_location if gemini_backend == 'vertex' else omit }}"
+        api_key: "{{ gemini_api_key if gemini_backend == 'api' else omit }}"
+        model: "{{ review_gemini_model }}"
+        timeout: "{{ review_gemini_timeout }}"
+        max_output_tokens: "{{ review_gemini_max_output_tokens }}"
+        thinking_level: "{{ review_gemini_thinking_level }}"
+        system_instruction: "{{ review_system_prompt }}"
+        contents: "Review this diff per your instructions."
+        response_schema: "{{ review_findings_schema | to_gemini_schema }}"
+      async: 600
+      poll: 0
+      register: _gemini_review_job
+
+    - name: "Gemini: wait for both lenses"
+      ansible.builtin.async_status:
+        jid: "{{ item.ansible_job_id }}"
+      loop:
+        - "{{ _gemini_security_job }}"
+        - "{{ _gemini_review_job }}"
+      register: _gemini_lens_jobs
+      until: _gemini_lens_jobs.finished
+      retries: 120
+      delay: 5
+  always:
+    - name: "Gemini: remove the lens job files"
+      ansible.builtin.include_tasks: remove_async_lens_jobs.yml
+      vars:
+        async_lens_jobs:
+          - "{{ _gemini_security_job }}"
+          - "{{ _gemini_review_job }}"
+        async_lens_job_seconds: "600"
 
 - name: "Gemini: collect both lens results"
   ansible.builtin.set_fact:
