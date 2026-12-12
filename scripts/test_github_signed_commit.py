@@ -1,0 +1,127 @@
+# -*- coding: utf-8 -*-
+from __future__ import annotations
+
+import base64
+import urllib.error
+
+import github_signed_commit as signed
+import pytest
+
+BASE = "a" * 40
+
+
+class FakeApi:
+    def __init__(self, branch_exists: bool = True, errors: list | None = None):
+        self.branch_exists = branch_exists
+        self.errors = errors
+        self.calls: list[tuple[str, str, dict | None]] = []
+
+    def __call__(self, method, path, body=None):
+        self.calls.append((method, path, body))
+        if method == "GET":
+            if not self.branch_exists:
+                raise urllib.error.HTTPError(path, 404, "Not Found", {}, None)
+            return {"object": {"sha": "old"}}
+        if path == "/graphql":
+            if self.errors:
+                return {"errors": self.errors}
+            return {"data": {"createCommitOnBranch": {"commit": {"oid": "c" * 40, "url": "u"}}}}
+        return {}
+
+
+def test_check_path_refuses_paths_outside_the_tree():
+    assert signed.check_path("docs/x.md") == "docs/x.md"
+    for bad in ("", "/etc/passwd", "../x", "a/../../x", "a\\b"):
+        with pytest.raises(ValueError):
+            signed.check_path(bad)
+
+
+def test_file_changes_encode_additions_and_list_deletions(tmp_path):
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "a.md").write_bytes(b"hello\n")
+    changes = signed.file_changes(["docs/a.md", "gone.txt"], tmp_path)
+    assert changes["additions"] == [{"path": "docs/a.md", "contents": base64.b64encode(b"hello\n").decode()}]
+    assert changes["deletions"] == [{"path": "gone.txt"}]
+
+
+def test_file_changes_refuse_a_directory_and_an_empty_list(tmp_path):
+    (tmp_path / "docs").mkdir()
+    with pytest.raises(ValueError, match="not a regular file"):
+        signed.file_changes(["docs"], tmp_path)
+    with pytest.raises(ValueError, match="no paths"):
+        signed.file_changes([], tmp_path)
+
+
+def test_file_changes_refuse_a_path_outside_the_allow_list(tmp_path):
+    (tmp_path / "uv.lock").write_text("x", encoding="utf-8")
+    (tmp_path / "evil.yml").write_text("x", encoding="utf-8")
+    allowed = frozenset({"uv.lock"})
+    assert [a["path"] for a in signed.file_changes(["uv.lock"], tmp_path, allowed)["additions"]] == ["uv.lock"]
+    with pytest.raises(ValueError, match="not an allowed path"):
+        signed.file_changes(["uv.lock", "evil.yml"], tmp_path, allowed)
+
+
+def test_file_changes_refuse_a_symbolic_link(tmp_path):
+    (tmp_path / "target").write_text("secret", encoding="utf-8")
+    (tmp_path / "uv.lock").symlink_to(tmp_path / "target")
+    with pytest.raises(ValueError, match="symbolic link"):
+        signed.file_changes(["uv.lock"], tmp_path)
+
+
+def test_main_reads_files_from_root_and_applies_the_allow_list(tmp_path, monkeypatch, capsys):
+    (tmp_path / "uv.lock").write_text("x", encoding="utf-8")
+    monkeypatch.setenv("GH_TOKEN", "t")
+    seen = {}
+
+    def fake_commit(request, repo, branch, base, headline, body, paths, root, allowed):
+        seen.update(root=root, allowed=allowed, paths=paths)
+        return "c" * 40
+
+    monkeypatch.setattr(signed, "signed_commit", fake_commit)
+    argv = ["--repo", "o/r", "--branch", "b", "--base", BASE, "--headline", "h"]
+    assert signed.main([*argv, "--root", str(tmp_path), "--allow", "uv.lock", "uv.lock"]) == 0
+    assert seen == {"root": tmp_path, "allowed": frozenset({"uv.lock"}), "paths": ["uv.lock"]}
+    assert signed.main([*argv, "uv.lock"]) == 0
+    assert seen["allowed"] is None
+
+
+def test_signed_commit_resets_an_existing_branch_then_commits_on_base(tmp_path):
+    (tmp_path / "f.txt").write_text("x", encoding="utf-8")
+    api = FakeApi(branch_exists=True)
+    oid = signed.signed_commit(api, "o/r", "chore/b", BASE, "subject", "body", ["f.txt"], tmp_path)
+    assert oid == "c" * 40
+    assert api.calls[1] == ("PATCH", "/repos/o/r/git/refs/heads/chore/b", {"sha": BASE, "force": True})
+    method, path, body = api.calls[2]
+    assert (method, path) == ("POST", "/graphql")
+    data = body["variables"]["input"]
+    assert data["expectedHeadOid"] == BASE
+    assert data["branch"] == {"repositoryNameWithOwner": "o/r", "branchName": "chore/b"}
+    assert data["message"] == {"headline": "subject", "body": "body"}
+    assert "createCommitOnBranch" in body["query"]
+
+
+def test_signed_commit_creates_a_missing_branch(tmp_path):
+    (tmp_path / "f.txt").write_text("x", encoding="utf-8")
+    api = FakeApi(branch_exists=False)
+    signed.signed_commit(api, "o/r", "chore/b", BASE, "s", "", ["f.txt"], tmp_path)
+    assert api.calls[1] == ("POST", "/repos/o/r/git/refs", {"ref": "refs/heads/chore/b", "sha": BASE})
+
+
+def test_signed_commit_checks_paths_before_touching_the_branch(tmp_path):
+    api = FakeApi()
+    with pytest.raises(ValueError):
+        signed.signed_commit(api, "o/r", "chore/b", BASE, "s", "", ["../x"], tmp_path)
+    assert api.calls == []
+
+
+def test_signed_commit_raises_on_graphql_errors(tmp_path):
+    (tmp_path / "f.txt").write_text("x", encoding="utf-8")
+    api = FakeApi(errors=[{"message": "expectedHeadOid mismatch"}])
+    with pytest.raises(RuntimeError, match="expectedHeadOid mismatch"):
+        signed.signed_commit(api, "o/r", "chore/b", BASE, "s", "", ["f.txt"], tmp_path)
+
+
+def test_main_needs_a_token(monkeypatch, capsys):
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    assert signed.main(["--repo", "o/r", "--branch", "b", "--base", BASE, "--headline", "s", "f"]) == 1
+    assert "GH_TOKEN" in capsys.readouterr().err
