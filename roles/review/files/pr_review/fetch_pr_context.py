@@ -26,6 +26,9 @@ rendering template needs no platform branching):
   "source_branch": str, "target_branch": str, "url": str,
   "description": str,
   "ci_status": "passing" | "failing" | "running" | "none",
+  "merge_state": {"state": "clean" | "behind" | "conflicts" | "blocked" | "unstable"
+                            | "draft" | "unknown",
+                  "behind_by": int | null, "base": str},
   "failing_checks": [{"name": str, "url": str}],
   "files_changed": [{"path": str, "status": str, "additions": int|null, "deletions": int|null}],
   "unresolved_comments": [{"author": str, "file": str, "line": int|str, "body": str}]
@@ -162,6 +165,77 @@ def get_gitea_token() -> str | None:
 # GitLab
 # ---------------------------------------------------------------------------
 
+# Merge state is informational: plai prints it next to the verdict and never
+# skips a review because of it. "unknown" covers a forge that has not
+# computed it yet (GitHub computes mergeability lazily) and a failed lookup.
+_GITHUB_MERGE_STATES = {
+    "clean": "clean",
+    "has_hooks": "clean",
+    "behind": "behind",
+    "dirty": "conflicts",
+    "blocked": "blocked",
+    "unstable": "unstable",
+    "draft": "draft",
+}
+_GITLAB_MERGE_STATES = {
+    "mergeable": "clean",
+    "conflict": "conflicts",
+    "need_rebase": "behind",
+    "draft_status": "draft",
+    "not_approved": "blocked",
+    "not_open": "blocked",
+    "discussions_not_resolved": "blocked",
+    "ci_must_pass": "blocked",
+    "ci_still_running": "blocked",
+    "blocked_status": "blocked",
+    "jira_association_missing": "blocked",
+    "external_status_checks": "blocked",
+    "requested_changes": "blocked",
+}
+
+
+def merge_state(state: str, behind_by: object, base: str) -> dict:
+    """The merge_state object, with behind_by kept only as a non-negative int."""
+    count = behind_by if isinstance(behind_by, int) and not isinstance(behind_by, bool) and behind_by >= 0 else None
+    if state == "clean" and count:
+        state = "behind"
+    return {"state": state, "behind_by": count, "base": base}
+
+
+def github_merge_state(pr: dict, base_url: str, headers: dict[str, str]) -> dict:
+    base = (pr.get("base") or {}).get("ref") or ""
+    state = _GITHUB_MERGE_STATES.get(str(pr.get("mergeable_state") or "").lower(), "unknown")
+    if pr.get("mergeable") is False and state == "unknown":
+        state = "conflicts"
+    behind_by = None
+    head = pr.get("head") or {}
+    head_owner = ((head.get("repo") or {}).get("owner") or {}).get("login") or ((head.get("user") or {}).get("login"))
+    head_ref = head.get("ref") or ""
+    if base and head_owner and head_ref:
+        # base...owner:head: behind_by is the number of base commits the head lacks.
+        spec = f"{urllib.parse.quote(base, safe='')}...{urllib.parse.quote(head_owner, safe='')}:{urllib.parse.quote(head_ref, safe='')}"
+        status, compare, _ = http_get(f"{base_url}/compare/{spec}", headers=headers)
+        if status == 200 and isinstance(compare, dict):
+            behind_by = compare.get("behind_by")
+    return merge_state(state, behind_by, base)
+
+
+def gitlab_merge_state(mr: dict) -> dict:
+    detailed = str(mr.get("detailed_merge_status") or "").lower()
+    state = _GITLAB_MERGE_STATES.get(detailed, "unknown")
+    if mr.get("has_conflicts") is True:
+        state = "conflicts"
+    elif not detailed and mr.get("merge_status") == "can_be_merged":
+        state = "clean"
+    return merge_state(state, mr.get("diverged_commits_count"), mr.get("target_branch") or "")
+
+
+def gitea_merge_state(pr: dict) -> dict:
+    mergeable = pr.get("mergeable")
+    state = "clean" if mergeable is True else "conflicts" if mergeable is False else "unknown"
+    return merge_state(state, None, (pr.get("base") or {}).get("ref") or "")
+
+
 def fetch_gitlab(hostname: str, project: str, mr_iid: int) -> dict:
     token = get_gitlab_token(hostname)
     headers = {}
@@ -171,7 +245,10 @@ def fetch_gitlab(hostname: str, project: str, mr_iid: int) -> dict:
     encoded = urllib.parse.quote(project, safe="")
     base_url = f"https://{hostname}/api/v4"
 
-    status, mr, _ = http_get(f"{base_url}/projects/{encoded}/merge_requests/{mr_iid}", headers=headers)
+    status, mr, _ = http_get(
+        f"{base_url}/projects/{encoded}/merge_requests/{mr_iid}?include_diverged_commits_count=true",
+        headers=headers,
+    )
     if not mr or not isinstance(mr, dict) or status != 200:
         return {"error": f"could not fetch MR !{mr_iid} from {project} (HTTP {status})"}
 
@@ -250,6 +327,7 @@ def fetch_gitlab(hostname: str, project: str, mr_iid: int) -> dict:
         "description": mr.get("description", "") or "",
         "head_sha": head_sha,
         "ci_status": ci_status,
+        "merge_state": gitlab_merge_state(mr),
         "failing_checks": failing_checks,
         "files_changed": files_changed,
         "unresolved_comments": unresolved_comments,
@@ -354,6 +432,7 @@ def fetch_github(owner: str, repo: str, number: int) -> dict:
         "description": pr.get("body", "") or "",
         "head_sha": head_sha,
         "ci_status": ci_status,
+        "merge_state": github_merge_state(pr, base_url, headers),
         "failing_checks": failing_checks,
         "files_changed": files_changed,
         "unresolved_comments": unresolved_comments,
@@ -450,6 +529,7 @@ def fetch_gitea(hostname: str, project: str, number: int) -> dict:
         "description": pr.get("body", "") or "",
         "head_sha": head_sha,
         "ci_status": ci_status,
+        "merge_state": gitea_merge_state(pr),
         "failing_checks": failing_checks,
         "files_changed": files_changed,
         "unresolved_comments": unresolved_comments,

@@ -1046,6 +1046,51 @@ def test_pretty_explains_same_commit_cache_hit():
     assert "$0.0000" in pretty
 
 
+def _pretty_with_merge_state(state):
+    return format_pretty(
+        {
+            "status": "ok",
+            "targets": [
+                {"target": "org/repo#1", "verdict": "READY_FOR_HUMAN_REVIEW", "score": 100.0, "merge_state": state}
+            ],
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [
+        (
+            {"state": "behind", "behind_by": 3, "base": "main"},
+            "merge: 3 commits behind main. This review read the head",
+        ),
+        ({"state": "behind", "behind_by": 1, "base": "main"}, "merge: 1 commit behind main."),
+        ({"state": "behind", "behind_by": None, "base": "main"}, "merge: behind main."),
+        ({"state": "conflicts", "behind_by": 2, "base": "dev"}, "merge: conflicts with dev, 2 commits behind dev."),
+        ({"state": "blocked", "behind_by": 4, "base": "main"}, "4 commits behind main; also blocked by branch rules"),
+        ({"state": "blocked", "behind_by": 0, "base": "main"}, "merge: blocked into main"),
+        ({"state": "draft", "behind_by": None, "base": "main"}, "merge: draft pull request."),
+    ],
+)
+def test_pretty_shows_where_a_pr_stands_against_its_base(state, expected):
+    pretty = _pretty_with_merge_state(state)
+    assert expected in pretty
+    assert pretty.index("READY_FOR_HUMAN_REVIEW") < pretty.index("merge:")
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        {"state": "clean", "behind_by": 0, "base": "main"},
+        {"state": "unknown", "behind_by": None, "base": "main"},
+        {},
+        None,
+    ],
+)
+def test_pretty_says_nothing_when_a_pr_is_clean_or_unknown(state):
+    assert "merge:" not in _pretty_with_merge_state(state)
+
+
 def test_pretty_explains_guardian_forced_needs_changes_at_100():
     pretty = format_pretty(
         {

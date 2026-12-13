@@ -62,7 +62,7 @@ def test_fetch_gitlab_mock():
     }
 
     def mock_http_get(url, headers=None, timeout=60):
-        if url.endswith("/merge_requests/15"):
+        if url.endswith("/merge_requests/15?include_diverged_commits_count=true"):
             return 200, mr_data, {}
         elif url.endswith("/merge_requests/15/changes"):
             return 200, changes_data, {}
@@ -349,3 +349,75 @@ def test_fetch_github_ci_api_inaccessible_degrades_gracefully():
 
     assert result["ci_status"] == "none"
     assert result["failing_checks"] == []
+
+
+def _github_pr(**extra):
+    pr = {
+        "number": 7,
+        "title": "t",
+        "user": {"login": "u"},
+        "state": "open",
+        "head": {"ref": "feat/x", "sha": "abc1234", "repo": {"owner": {"login": "forker"}}},
+        "base": {"ref": "main"},
+        "html_url": "https://github.com/org/repo/pull/7",
+        "body": "",
+    }
+    pr.update(extra)
+    return pr
+
+
+def _fetch_github_with(pr, compare=None, compare_status=200):
+    seen = []
+
+    def mock_http_get(url, headers=None, timeout=60):
+        seen.append(url)
+        if url.endswith("/pulls/7"):
+            return 200, pr, {}
+        if "/compare/" in url:
+            return compare_status, compare, {}
+        return 200, [] if ("files" in url or "comments" in url) else {}, {}
+
+    with patch("fetch_pr_context.http_get", side_effect=mock_http_get):
+        return fetch_github("org", "repo", 7), seen
+
+
+def test_github_merge_state_behind_with_count_from_compare():
+    result, seen = _fetch_github_with(_github_pr(mergeable=True, mergeable_state="behind"), {"behind_by": 3})
+    assert result["merge_state"] == {"state": "behind", "behind_by": 3, "base": "main"}
+    assert any(url.endswith("/compare/main...forker:feat%2Fx") for url in seen)
+
+
+def test_github_clean_but_behind_reads_as_behind():
+    result, _ = _fetch_github_with(_github_pr(mergeable=True, mergeable_state="clean"), {"behind_by": 2})
+    assert result["merge_state"]["state"] == "behind"
+
+
+def test_github_dirty_is_conflicts_and_blocked_keeps_its_count():
+    result, _ = _fetch_github_with(_github_pr(mergeable=False, mergeable_state="dirty"), {"behind_by": 0})
+    assert result["merge_state"] == {"state": "conflicts", "behind_by": 0, "base": "main"}
+    result, _ = _fetch_github_with(_github_pr(mergeable=True, mergeable_state="blocked"), {"behind_by": 4})
+    assert result["merge_state"] == {"state": "blocked", "behind_by": 4, "base": "main"}
+
+
+def test_github_not_computed_yet_is_unknown_and_a_failed_compare_has_no_count():
+    result, _ = _fetch_github_with(_github_pr(mergeable=None, mergeable_state="unknown"), None, compare_status=404)
+    assert result["merge_state"] == {"state": "unknown", "behind_by": None, "base": "main"}
+
+
+def test_gitlab_merge_states():
+    from fetch_pr_context import gitlab_merge_state
+
+    assert gitlab_merge_state({"detailed_merge_status": "need_rebase", "diverged_commits_count": 5, "target_branch": "main"}) == {
+        "state": "behind", "behind_by": 5, "base": "main",
+    }
+    assert gitlab_merge_state({"detailed_merge_status": "mergeable", "has_conflicts": True, "target_branch": "dev"})["state"] == "conflicts"
+    assert gitlab_merge_state({"detailed_merge_status": "checking"})["state"] == "unknown"
+    assert gitlab_merge_state({"merge_status": "can_be_merged", "diverged_commits_count": 0})["state"] == "clean"
+
+
+def test_gitea_merge_states():
+    from fetch_pr_context import gitea_merge_state
+
+    assert gitea_merge_state({"mergeable": False, "base": {"ref": "main"}})["state"] == "conflicts"
+    assert gitea_merge_state({"mergeable": True})["state"] == "clean"
+    assert gitea_merge_state({})["state"] == "unknown"
