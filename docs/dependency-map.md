@@ -46,7 +46,10 @@ provider collection, and a provider collection does not import OpenShell.
 2. `scripts/bump_collection_pins.py` and
    `.github/workflows/bump-collection-pins.yml` float aknochow
    collection SHAs to the default branch. They leave
-   ansible-collections release SHAs on the tagged commit.
+   ansible-collections release SHAs on the tagged commit. A moved SHA
+   also moves in this map and in the `ALLOWED_SHA` fetch guard of
+   `scripts/test_openshell_collection_pin.py`, in the same signed
+   plai-crew commit.
 3. A Python SDK that plaibook installs at runtime comes from
    `plaibook/hashed/*-requirements.txt` (`pip install --require-hashes`).
    The exact version has to satisfy the range in the collection

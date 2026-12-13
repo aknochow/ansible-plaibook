@@ -8,7 +8,9 @@ name: Bump collection git pins
 # A pin moves only when it is an ancestor of that repo's default-branch
 # HEAD (GitHub compare status ahead). Diverged and behind pins stay, and
 # are listed in the PR body when a fast-forward also opens a PR. If no
-# pin moves, this job opens no pull request.
+# pin moves, this job opens no pull request. A moved SHA also moves in
+# docs/dependency-map.md and in the ansible-openshell fetch guard, so
+# the pull request passes the tests that check them.
 #
 # GitHub Actions cannot subscribe to another repository's events. Sibling
 # default-branch pushes reach this workflow via repository_dispatch
@@ -16,11 +18,14 @@ name: Bump collection git pins
 # the dispatch payload; that adapter is either the sibling workflow or
 # EDA (eda/collection-pin-bump.yml).
 #
-# The push and the pull request use a plai-crew installation token from
-# the plaibook-crew environment, not GITHUB_TOKEN. GITHUB_TOKEN cannot
-# open the pull request under this repo's Actions settings, and a pull
-# request it did open would not run CI. The branch below is bot-owned —
-# do not commit onto it.
+# The pins are refreshed in a job that holds no credentials; it reads the
+# public sibling repositories with the run's read-only token. A second job,
+# on a fresh runner, takes only the changed files from that job's artifact,
+# refuses any path outside the list below, and commits them through the
+# GitHub API with a plai-crew installation token, so GitHub signs the
+# commit. GITHUB_TOKEN cannot open the pull request under this repo's
+# Actions settings, and a pull request it did open would not run CI.
+# The branch below is bot-owned. Do not commit onto it.
 
 on:
   schedule:
@@ -37,8 +42,76 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  bump:
-    name: Bump SHA-pinned git collections
+  refresh:
+    name: Refresh SHA-pinned git collections
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    outputs:
+      moved: ${{ steps.collect.outputs.moved }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Refresh SHA pins
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/collection-pin-bump/files"
+          python3 scripts/bump_collection_pins.py --write --pr-body "${RUNNER_TEMP}/collection-pin-bump/pr.md"
+
+      - name: Record dispatch source
+        if: github.event_name == 'repository_dispatch'
+        env:
+          # The payload is caller-supplied text, so it reaches the shell only as data.
+          SOURCE_REPOSITORY: ${{ github.event.client_payload.repository || 'unknown' }}
+          SOURCE_SHA: ${{ github.event.client_payload.sha || 'unknown' }}
+        run: |
+          set -euo pipefail
+          printf '\nTriggered by `%s` `%s`.\n' "${SOURCE_REPOSITORY}" "${SOURCE_SHA}" \
+            >> "${RUNNER_TEMP}/collection-pin-bump/pr.md"
+
+      - name: Collect the changed files
+        id: collect
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/collection-pin-bump"
+          git diff --name-only > "${out}/paths"
+          if [ ! -s "${out}/paths" ]; then
+            echo "Nothing moved."
+            echo "moved=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A bump only rewrites files; anything else stops the run.
+          while IFS= read -r path; do
+            if [ ! -f "${path}" ] || [ -L "${path}" ]; then
+              echo "::error::${path} is not a regular file"
+              exit 1
+            fi
+            install -D -m 0644 "${path}" "${out}/files/${path}"
+          done < "${out}/paths"
+          echo "moved=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the changed files
+        if: steps.collect.outputs.moved == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: collection-pin-bump
+          path: ${{ runner.temp }}/collection-pin-bump/
+          if-no-files-found: error
+          # The action skips dot paths such as .github/ by default.
+          include-hidden-files: true
+          retention-days: 1
+
+  publish:
+    name: Open the collection pin pull request
+    needs: refresh
+    # A manual run on another branch must not get the App key.
+    if: >-
+      needs.refresh.outputs.moved == 'true' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     environment: plaibook-crew
     steps:
@@ -46,6 +119,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v4.2.2
         with:
           persist-credentials: false
+
+      - name: Download the changed files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: collection-pin-bump
+          path: ${{ runner.temp }}/collection-pin-bump
 
       - name: Mint a plai-crew installation token
         id: crew
@@ -63,44 +142,37 @@ jobs:
           echo "::add-mask::${token}"
           echo "token=${token}" >> "$GITHUB_OUTPUT"
 
-      - name: Refresh SHA pins
-        env:
-          GITHUB_TOKEN: ${{ steps.crew.outputs.token }}
-        run: python3 scripts/bump_collection_pins.py --write --pr-body /tmp/collection-pin-pr.md
-
-      - name: Record dispatch source
-        if: github.event_name == 'repository_dispatch'
-        run: |
-          {
-            echo ""
-            echo "Triggered by \`${{ github.event.client_payload.repository || 'unknown' }}\` \`${{ github.event.client_payload.sha || 'unknown' }}\`."
-          } >> /tmp/collection-pin-pr.md
-
-      - name: Open or update the pin bump PR
+      - name: Open or update the pull request
         env:
           GH_TOKEN: ${{ steps.crew.outputs.token }}
         run: |
-          if git diff --quiet -- collections-requirements.yml; then
-            echo "No SHA pin moved."
-            if [ -f /tmp/collection-pin-pr.md ]; then
-              cat /tmp/collection-pin-pr.md
-            fi
-            exit 0
-          fi
-          git config user.name "plai-crew[bot]"
-          git config user.email "5277323+plai-crew[bot]@users.noreply.github.com"
-          git checkout -B chore/bump-collection-git-pins
-          git add collections-requirements.yml
-          git commit -s -m "chore(deps): bump SHA-pinned git collections"
-          gh auth setup-git
-          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
-          git push --force-with-lease origin chore/bump-collection-git-pins
+          set -euo pipefail
+          out="${RUNNER_TEMP}/collection-pin-bump"
+          # GitHub signs the API commit; a CLI push from this job would be unsigned.
+          # The scripts come from this checkout, not the artifact. The allow list
+          # matches COMMIT_PATHS in the bump script (a test checks it).
+          mapfile -t paths < "${out}/paths"
+          python3 scripts/github_signed_commit.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --branch chore/bump-collection-git-pins \
+            --base "$GITHUB_SHA" \
+            --headline "chore(deps): bump SHA-pinned git collections" \
+            --body "Signed-off-by: plai-crew[bot] <5277323+plai-crew[bot]@users.noreply.github.com>" \
+            --root "${out}/files" \
+            --no-delete \
+            --allow collections-requirements.yml \
+            --allow docs/dependency-map.md \
+            --allow scripts/test_openshell_collection_pin.py \
+            "${paths[@]}"
           # REST: gh pr list uses GraphQL.
           existing="$(gh api "repos/${GITHUB_REPOSITORY}/pulls?head=${GITHUB_REPOSITORY_OWNER}:chore/bump-collection-git-pins&state=open" --jq '.[0].number // empty')"
           if [ -n "${existing}" ]; then
+            # The pins may have moved since the PR opened, so refresh its body too.
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/pulls/${existing}" -F "body=@${out}/pr.md" > /dev/null
             echo "Updated existing PR #${existing}"
             exit 0
           fi
           gh pr create \
+            --head chore/bump-collection-git-pins \
             --title "chore(deps): bump SHA-pinned git collections" \
-            --body-file /tmp/collection-pin-pr.md
+            --body-file "${out}/pr.md"

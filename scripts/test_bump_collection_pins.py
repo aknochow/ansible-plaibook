@@ -156,6 +156,38 @@ def test_main_write_and_check(tmp_path, monkeypatch):
     assert main(["--file", str(requirements), "--check"]) == 0
 
 
+def test_main_write_moves_the_quoted_sha(tmp_path, monkeypatch):
+    old, new = "059daf017c0fcc406f35905b26688836255a925a", "1d221ce62090a0f0da70b87478cfcfd22be5a40e"
+    requirements = tmp_path / "collections-requirements.yml"
+    requirements.write_text(FIXTURE)
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "dependency-map.md").write_text(f"| `collection.xai` | ansible-xai | `{old}` |\n")
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "test_openshell_collection_pin.py").write_text('ALLOWED_SHA = "other"\n')
+    monkeypatch.setattr(
+        "bump_collection_pins.fetch_default_branch_sha",
+        lambda owner, repo: {
+            ("aknochow", "ansible-openai"): "0df6de7215c55aca40938a59fb700a18abe33dae",
+            ("aknochow", "ansible-xai"): new,
+        }[(owner, repo)],
+    )
+    monkeypatch.setattr("bump_collection_pins.compare_pin_to_head", lambda *args: "ahead")
+    assert main(["--file", str(requirements), "--write"]) == 0
+    assert (tmp_path / "docs" / "dependency-map.md").read_text() == f"| `collection.xai` | ansible-xai | `{new}` |\n"
+    assert (tmp_path / "scripts" / "test_openshell_collection_pin.py").read_text() == 'ALLOWED_SHA = "other"\n'
+
+
+def test_quoting_files_quote_the_real_pins():
+    """Each aknochow pin is quoted where the bump will look for it."""
+    text = (REPO_ROOT / "collections-requirements.yml").read_text(encoding="utf-8")
+    dependency_map = (REPO_ROOT / "docs" / "dependency-map.md").read_text(encoding="utf-8")
+    for pin in parse_git_sha_pins(text):
+        assert pin.current in dependency_map, pin.name
+    openshell = next(pin for pin in parse_git_sha_pins(text) if pin.repo == "ansible-openshell")
+    guard = (REPO_ROOT / "scripts" / "test_openshell_collection_pin.py").read_text(encoding="utf-8")
+    assert f'ALLOWED_SHA = "{openshell.current}"' in guard
+
+
 def test_main_missing_file(tmp_path):
     missing = tmp_path / "nope.yml"
     assert main(["--file", str(missing)]) == 1
