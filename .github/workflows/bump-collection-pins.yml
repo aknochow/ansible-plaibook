@@ -70,6 +70,13 @@ jobs:
           SOURCE_SHA: ${{ github.event.client_payload.sha || 'unknown' }}
         run: |
           set -euo pipefail
+          # Only an owner/name and a hex SHA reach the PR body; anything else is "unknown".
+          if [[ ! "${SOURCE_REPOSITORY}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+            SOURCE_REPOSITORY=unknown
+          fi
+          if [[ ! "${SOURCE_SHA}" =~ ^[0-9a-f]{7,40}$ ]]; then
+            SOURCE_SHA=unknown
+          fi
           printf '\nTriggered by `%s` `%s`.\n' "${SOURCE_REPOSITORY}" "${SOURCE_SHA}" \
             >> "${RUNNER_TEMP}/collection-pin-bump/pr.md"
 

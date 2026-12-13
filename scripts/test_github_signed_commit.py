@@ -198,3 +198,6 @@ def test_collection_bump_keeps_the_dispatch_payload_out_of_the_shell():
     source = next(step for step in steps if step["name"] == "Record dispatch source")
     assert "client_payload" not in source["run"]
     assert "client_payload" in yaml.safe_dump(source["env"])
+    # Caller text reaches the PR body only when it has the expected shape.
+    assert '=~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]' in source["run"]
+    assert '=~ ^[0-9a-f]{7,40}$ ]]' in source["run"]
