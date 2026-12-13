@@ -993,11 +993,15 @@ def _cmd_review_ee(args: argparse.Namespace, root: Path, run_id: str, extras: di
         default_reviews,
     ).resolve()
     # The container's HOME is not yours, so the role cannot find the old
-    # ~/reviews by itself. Mount it read-only while it exists, for the
-    # default base only, as briefing.yml does outside the container.
+    # ~/reviews by itself. Mount it read-only while it exists, by the same
+    # rule briefing.yml uses outside the container: review_output_base
+    # resolves to the default path, and review_legacy_output_base is not
+    # set to ''. A set review_legacy_output_base names the directory to use.
     legacy_reviews: Path | None = None
-    if reviews_root == default_reviews.resolve():
-        candidate = paths.legacy_reviews_dir()
+    legacy_setting = extras.get("review_legacy_output_base", operator_vars.get("review_legacy_output_base"))
+    legacy_opted_out = legacy_setting is not None and not str(legacy_setting).strip()
+    if reviews_root == default_reviews.resolve() and not legacy_opted_out:
+        candidate = _host_path_var(legacy_setting, paths.legacy_reviews_dir())
         if candidate.is_dir() and not candidate.is_symlink() and candidate.resolve() != reviews_root:
             legacy_reviews = candidate.resolve()
     ledger_dir = _host_path_var(

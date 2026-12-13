@@ -486,6 +486,28 @@ def test_explicit_output_base_does_not_read_legacy_reviews(ee_host, monkeypatch,
     assert not any(str(ee_host / "reviews") + ":" in part for part in seen["command"])
 
 
+@pytest.mark.parametrize("where", ["extra", "vars"])
+def test_an_empty_legacy_setting_turns_the_mount_off(ee_host, monkeypatch, where):
+    (ee_host / "reviews").mkdir()
+    extra = ("-e", "review_legacy_output_base=") if where == "extra" else ()
+    if where == "vars":
+        config = ee_host / ".config" / "ansible-plaibook"
+        config.mkdir(parents=True)
+        (config / "vars.yml").write_text("review_legacy_output_base: ''\n", encoding="utf-8")
+    seen = _run_ee_review(ee_host, monkeypatch, *extra)
+    assert seen["extras"]["review_legacy_output_base"] == ""
+    assert not any(str(ee_host / "reviews") + ":" in part for part in seen["command"])
+
+
+def test_a_named_legacy_directory_is_the_one_mounted(ee_host, monkeypatch, tmp_path):
+    (ee_host / "reviews").mkdir()
+    other = tmp_path / "older-reviews"
+    other.mkdir()
+    seen = _run_ee_review(ee_host, monkeypatch, "-e", f"review_legacy_output_base={other}")
+    assert seen["extras"]["review_legacy_output_base"] == str(other.resolve())
+    assert f"--co=--volume={other.resolve()}:{other.resolve()}:ro" in seen["command"]
+
+
 def test_ledger_lines_are_published_to_the_data_directory(ee_host, monkeypatch):
     seen = _run_ee_review(ee_host, monkeypatch)
     host = seen["extras"]["review_run_ledger_host"]
