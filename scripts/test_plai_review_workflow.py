@@ -213,11 +213,69 @@ def test_caller_does_not_pin_a_floating_secret_ref():
     assert "head.sha" not in run_text
     assert "github.sha" not in run_text
     assert document["concurrency"]["cancel-in-progress"] is True
-    assert document["concurrency"]["group"] == (
-        "plaibook-review-${{ github.event.pull_request.number || "
-        "github.event.issue.number || github.event.inputs.pr_number || github.run_id }}"
-    )
     assert "head.sha" not in document["concurrency"]["group"]
+
+
+def _actions_eval(expression: str, context: dict):
+    """Evaluate the small GitHub Actions expression subset the concurrency group uses."""
+    import json
+    import re
+
+    def lookup(path: str):
+        value = context
+        for part in path.split("."):
+            value = value.get(part) if isinstance(value, dict) else None
+        return value
+
+    python = re.sub(r"'([^']*)'", lambda m: repr(m.group(1)), expression)
+    python = python.replace("&&", " and ").replace("||", " or ")
+    python = re.sub(r"!(?!=)", " not ", python)
+    python = re.sub(r"\bgithub(\.[A-Za-z_]+)+", lambda m: f"lookup({m.group(0)!r})", python)
+    functions = {
+        "lookup": lookup,
+        "startsWith": lambda s, p: str(s or "").lower().startswith(p.lower()),
+        "endsWith": lambda s, p: str(s or "").lower().endswith(p.lower()),
+        "contains": lambda seq, item: item in seq,
+        "fromJSON": json.loads,
+        "format": lambda pattern, *args: pattern.format(*args),
+    }
+    return eval(python, {"__builtins__": {}}, functions)  # noqa: S307
+
+
+def _concurrency_group(event_name: str, event: dict) -> str:
+    group = _load(CALLER)["concurrency"]["group"]
+    prefix, _, rest = group.partition("${{")
+    expression, _, suffix = rest.rpartition("}}")
+    context = {"github": {"event_name": event_name, "event": event, "run_id": 777}}
+    return f"{prefix}{_actions_eval(expression, context)}{suffix}"
+
+
+def _comment(body: str, association: str = "OWNER", login: str = "someone", user_type: str = "User") -> dict:
+    return {
+        "issue": {"number": 42, "pull_request": {"url": "u"}},
+        "comment": {"body": body, "author_association": association, "user": {"login": login, "type": user_type}},
+    }
+
+
+def test_only_a_plai_review_comment_shares_the_pull_requests_concurrency_group():
+    """A reply on the pull request must not cancel the review in progress."""
+    push = _concurrency_group("pull_request_target", {"pull_request": {"number": 42}})
+    assert push == "plaibook-review-42"
+    assert _concurrency_group("issue_comment", _comment("/plai-review")) == push
+    assert _concurrency_group("issue_comment", _comment("/plai-review please", "COLLABORATOR")) == push
+    for event in (
+        _comment("Thanks, fixed in the next commit."),
+        _comment("/plai-review", association="NONE"),
+        _comment("/plai-review", login="plai-review[bot]"),
+        _comment("/plai-review", user_type="Bot"),
+        {
+            "issue": {"number": 42},
+            "comment": {"body": "/plai-review", "author_association": "OWNER", "user": {"login": "o", "type": "User"}},
+        },
+    ):
+        group = _concurrency_group("issue_comment", event)
+        assert group == "plaibook-review-ignored-comment-777", event
+    assert _concurrency_group("workflow_dispatch", {"inputs": {"pr_number": "42"}}) == push
 
 
 def test_security_event_name_guard_preserves_sandbox_for_pull_request_target_and_issue_comment():
@@ -352,4 +410,3 @@ def test_openshell_bump_runs_only_on_the_default_branch():
     run = next(step["run"] for step in steps if step.get("name") == "Open or update the pull request")
     assert "git add -u" not in run
     assert "plaibook/hashed/openshell-requirements.txt" in run
-
