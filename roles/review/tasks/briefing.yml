@@ -39,8 +39,9 @@
 # Reports went to ~/reviews before the XDG data directory. Until they are
 # moved, a target whose reports are all there still
 # gets its prior-round briefing and same-commit fast path. Only for the
-# default review_output_base: an operator or test that points it somewhere
-# else gets exactly that directory.
+# default review_output_base directory: an operator or test that points it
+# somewhere else gets exactly that directory. The check compares paths, so
+# review_legacy_output_base: '' is how to turn it off for the default path.
 - name: Find prior reviews in the legacy ~/reviews when the default base has none
   ansible.builtin.find:
     paths: "{{ review_legacy_output_base }}/{{ review_org_repo }}/{{ review_branch }}"

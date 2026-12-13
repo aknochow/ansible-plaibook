@@ -346,7 +346,8 @@ review_output_base: "{{ review_default_output_base }}"
 # Reports went to ~/reviews before the XDG paths. While review_output_base
 # is the default and it has no prior review for a target, briefing.yml
 # looks here, so the next round still gets its briefing. Set it to '' to
-# stop.
+# stop; that is the only way when review_output_base is set to the default
+# path itself.
 review_legacy_output_base: "{{ 'legacy_reviews' | plaibook_dir }}"
 
 # Append-only JSONL ledger of every run: one object per line carrying
