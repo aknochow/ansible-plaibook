@@ -49,18 +49,18 @@
 
     - name: Ensure the plaibook cache dir exists for the paired diff artifacts
       ansible.builtin.file:
-        path: "{{ ('cache' | plaibook_dir) }}"
+        path: "{{ review_cache_dir }}"
         state: directory
         mode: "0700"
 
     - name: "Write the original prepared diff (consumer: verify, findings, summary)"
       ansible.builtin.copy:
         content: "{{ review_full_diff }}"
-        dest: "{{ ('cache' | plaibook_dir) }}/diff.full.{{ last_run_id | default('unknown') }}.patch"
+        dest: "{{ review_cache_dir }}/diff.full.{{ last_run_id | default('unknown') }}.patch"
         mode: "0600"
 
     - name: "Write the comment-screened lens diff (consumer: lens prompts)"
       ansible.builtin.copy:
         content: "{{ review_lens_diff }}"
-        dest: "{{ ('cache' | plaibook_dir) }}/diff.screened.{{ last_run_id | default('unknown') }}.patch"
+        dest: "{{ review_cache_dir }}/diff.screened.{{ last_run_id | default('unknown') }}.patch"
         mode: "0600"

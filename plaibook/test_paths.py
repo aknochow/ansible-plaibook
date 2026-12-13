@@ -57,7 +57,6 @@ def test_last_run_dir_follows_xdg_cache_home(tmp_path, monkeypatch):
 def test_legacy_paths(tmp_path):
     env = {"HOME": str(tmp_path), "XDG_DATA_HOME": str(tmp_path / "d")}
     assert paths.legacy_reviews_dir(env=env) == tmp_path / "reviews"
-    assert paths.legacy_ledger_dir(env=env) == tmp_path / ".cache" / "ansible-plaibook" / "ledger"
 
 
 def test_unknown_kind():

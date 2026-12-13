@@ -345,6 +345,24 @@ def test_publish_refuses_a_replaced_cache_directory(tmp_path):
         _publish(run, tmp_path)
 
 
+def test_publish_accepts_a_fast_path_target_in_the_legacy_reviews_mount(tmp_path):
+    run = _run_dirs(tmp_path)
+    legacy = tmp_path / "old-reviews"
+    legacy.mkdir()
+    _last_run(run, {"targets": [{"summary_path": str(legacy / "org" / "summary.json")}]})
+    with pytest.raises(ee.EeError, match="outside"):
+        _publish(run, tmp_path)
+    published = ee.publish_results(
+        run,
+        reviews_root=tmp_path / "reviews",
+        ledger_dir=tmp_path / "ledger",
+        ledger_name="host",
+        home=tmp_path,
+        legacy_reviews_root=legacy,
+    )
+    assert published == last_run_path(run.run_id, tmp_path)
+
+
 def test_publish_refuses_a_target_that_names_a_host_file(tmp_path):
     run = _run_dirs(tmp_path)
     _last_run(run, {"targets": [{"summary_run_scoped_path": str(tmp_path / ".ssh" / "config.json")}]})

@@ -1084,6 +1084,7 @@ def _cmd_review_ee(args: argparse.Namespace, root: Path, run_id: str, extras: di
                 reviews_root=reviews_root,
                 ledger_dir=ledger_dir,
                 ledger_name=ledger_name,
+                legacy_reviews_root=legacy_reviews,
             )
 
         return _run_and_report(

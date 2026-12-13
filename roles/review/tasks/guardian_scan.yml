@@ -159,7 +159,7 @@
       block:
         - name: Choose the controller prefix and the pinned requirements
           ansible.builtin.set_fact:
-            _guardian_prefix: "{{ review_guardian_prefix | default(('cache' | plaibook_dir) ~ '/ai-guardian', true) }}"
+            _guardian_prefix: "{{ review_guardian_prefix | default(review_cache_dir ~ '/ai-guardian', true) }}"
             _guardian_req_files:
               - "{{ review_guardian_ai_requirements | default(role_path ~ '/files/guardian-ai-guardian-requirements.txt', true) }}"
               - "{{ review_guardian_requests_requirements | default(role_path ~ '/files/guardian-requests-requirements.txt', true) }}"
