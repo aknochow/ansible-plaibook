@@ -6,6 +6,7 @@ import re
 import urllib.error
 from pathlib import Path
 
+import bump_collection_pins
 import bump_ee_base
 import bump_openshell_pins
 import bump_provider_sdks
@@ -147,6 +148,7 @@ def test_bump_workflows_commit_through_the_api():
     """plai-crew's bump commits go through createCommitOnBranch, so GitHub signs them."""
     workflows = Path(__file__).resolve().parent.parent / ".github" / "workflows"
     bumps = {
+        "bump-collection-pins.yml": ("chore/bump-collection-git-pins", bump_collection_pins),
         "bump-openshell-pins.yml": ("chore/bump-openshell-pins", bump_openshell_pins),
         "bump-ee-base.yml": ("chore/bump-ee-base", bump_ee_base),
         "bump-provider-sdks.yml": ("chore/bump-provider-sdks", bump_provider_sdks),
@@ -188,3 +190,14 @@ def test_bump_workflows_commit_through_the_api():
         assert sorted(re.findall(r"--allow (\S+)", run)) == sorted(script.COMMIT_PATHS), name
         # An open PR gets the new body, not only the new commit.
         assert '-F "body=@${out}/pr.md"' in run, name
+
+
+def test_collection_bump_keeps_the_dispatch_payload_out_of_the_shell():
+    workflow = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "bump-collection-pins.yml"
+    steps = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]["refresh"]["steps"]
+    source = next(step for step in steps if step["name"] == "Record dispatch source")
+    assert "client_payload" not in source["run"]
+    assert "client_payload" in yaml.safe_dump(source["env"])
+    # Caller text reaches the PR body only when it has the expected shape.
+    assert '=~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]' in source["run"]
+    assert '=~ ^[0-9a-f]{7,40}$ ]]' in source["run"]

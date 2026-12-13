@@ -46,7 +46,10 @@ provider collection, and a provider collection does not import OpenShell.
 2. `scripts/bump_collection_pins.py` and
    `.github/workflows/bump-collection-pins.yml` float aknochow
    collection SHAs to the default branch. They leave
-   ansible-collections release SHAs on the tagged commit.
+   ansible-collections release SHAs on the tagged commit. A moved SHA
+   also moves in this map and in the `ALLOWED_SHA` fetch guard of
+   `scripts/test_openshell_collection_pin.py`, in the same signed
+   plai-crew commit.
 3. A Python SDK that plaibook installs at runtime comes from
    `plaibook/hashed/*-requirements.txt` (`pip install --require-hashes`).
    The exact version has to satisfy the range in the collection
@@ -108,10 +111,10 @@ head start.
 
 | Id | Package | Collection range | Plaibook range | Hashed install | Hashed file |
 |---|---|---|---|---|---|
-| `sdk.anthropic` | anthropic | `anthropic[vertex]>=0.84.0` | same floor, via the collection | `anthropic==2.18.0` | `plaibook/hashed/claude-requirements.txt` |
-| `sdk.claude-agent` | claude-agent-sdk | `claude-agent-sdk>=0.2.144` | same floor, via the collection | `claude-agent-sdk==0.2.190` | `plaibook/hashed/claude-requirements.txt` |
-| `sdk.gemini` | google-genai | `google-genai>=1.0.0` | same floor, via the collection | `google-genai==3.8.0` on Python 3.11+, `google-genai==2.27.0` on 3.10 | `plaibook/hashed/gemini-requirements.txt` |
-| `sdk.openai` | openai | `openai>=1.58.0` | same floor, via the collection | `openai==3.66.0` | `plaibook/hashed/openai-requirements.txt` |
+| `sdk.anthropic` | anthropic | `anthropic[vertex]>=0.84.0` | same floor, via the collection | `anthropic==2.20.0` | `plaibook/hashed/claude-requirements.txt` |
+| `sdk.claude-agent` | claude-agent-sdk | `claude-agent-sdk>=0.2.144` | same floor, via the collection | `claude-agent-sdk==0.2.193` | `plaibook/hashed/claude-requirements.txt` |
+| `sdk.gemini` | google-genai | `google-genai>=1.0.0` | same floor, via the collection | `google-genai==3.9.0` on Python 3.11+, `google-genai==2.27.0` on 3.10 | `plaibook/hashed/gemini-requirements.txt` |
+| `sdk.openai` | openai | `openai>=1.58.0` | same floor, via the collection | `openai==3.68.0` | `plaibook/hashed/openai-requirements.txt` |
 | `sdk.openshell` | openshell | `openshell>=0.1.3,<0.2` | `openshell>=0.1.3,<0.2` in `pyproject.toml` and `plaibook/openshell_sdk.py` | `openshell==0.1.12` | `plaibook/hashed/openshell-requirements.txt` |
 
 Direct inputs for the hashed files are `plaibook/hashed/*.in`.
@@ -151,10 +154,10 @@ compares the two files and `uv.lock`.
 
 | Package | Image pin | Runtime hashed install |
 |---|---|---|
-| anthropic | `anthropic[vertex]==2.18.0` | `anthropic==2.18.0` |
-| claude-agent-sdk | `claude-agent-sdk==0.2.190` | `claude-agent-sdk==0.2.190` |
-| google-genai | `google-genai==3.8.0` | `google-genai==3.8.0` (2.27.0 on Python 3.10) |
-| openai | `openai==3.66.0` | `openai==3.66.0` |
+| anthropic | `anthropic[vertex]==2.20.0` | `anthropic==2.20.0` |
+| claude-agent-sdk | `claude-agent-sdk==0.2.193` | `claude-agent-sdk==0.2.193` |
+| google-genai | `google-genai==3.9.0` | `google-genai==3.9.0` (2.27.0 on Python 3.10) |
+| openai | `openai==3.68.0` | `openai==3.68.0` |
 | xai-sdk | `xai-sdk==1.21.0` | `xai-sdk==1.21.0` |
 | openshell | `openshell==0.1.12` | `openshell==0.1.12` |
 
