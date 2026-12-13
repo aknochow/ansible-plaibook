@@ -183,7 +183,7 @@ are not plaibook dependencies.
 
 | Id | What | SHA | Where |
 |---|---|---|---|
-| `review.caller` | `plai-review.yml` calls the reusable workflow | `0ec61fb85b0ed4c009ebcf380bff481f2db27494` | `.github/workflows/plai-review.yml` `uses:` |
+| `review.caller` | `plai-review.yml` calls the reusable workflow | `f5aec6fea69ee57d6348e626819fcce1f83fb910` | `.github/workflows/plai-review.yml` `uses:` |
 | `review.checkout` | Both checkouts inside the reusable workflow | `93fc8fcfc1a0386721f00a4f8c17b33aaca5f1c6` | `.github/workflows/plai-review-run.yml` `ref:` |
 
 Move `review.checkout` first. Then set `review.caller` to the commit
@@ -193,10 +193,9 @@ at a commit whose workflow still checks out the previous tree.
 `93fc8fcfc1a0386721f00a4f8c17b33aaca5f1c6` is the commit tagged
 `v0.1.36`, the merge of the 0.1.36 release pull request. It includes
 the review gate fix that ignores the review workflow's own empty suite.
-`review.caller` is `0ec61fb85b0ed4c009ebcf380bff481f2db27494`.
-That commit's workflow file still checks out `efe722f`, the previous
-`review.checkout`. Reviews keep running `efe722f` until a follow-up
-pull request moves `review.caller` to the merge of this change.
+`review.caller` is `f5aec6fea69ee57d6348e626819fcce1f83fb910`, the
+merge of the pull request that moved `review.checkout`. Its workflow
+file checks out `93fc8fc`, so reviews run the `v0.1.36` tree.
 Dependabot ignores `plai-review-run.yml` in `.github/dependabot.yml`:
 it would otherwise propose every new main commit as the caller, out
 of this order. `scripts/move_review_pin.py` moves both pins.
