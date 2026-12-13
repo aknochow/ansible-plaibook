@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 from typing import Callable, Sequence
 
-from plaibook import ee, version_text
+from plaibook import ee, operator_config, version_text
 from plaibook import skill as review_skill
 from plaibook.collections import CollectionInstallError, ensure_collections
 from plaibook.config import (
@@ -23,6 +23,7 @@ from plaibook.config import (
     running_inside_openshell,
     save_vars,
     unknown_provider_message,
+    vars_path,
 )
 from plaibook.openshell_sdk import OpenshellSdkError, reexec_sandbox_runtime
 from plaibook.playbook import (
@@ -384,8 +385,30 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
     update.add_argument(
         "--skill",
         choices=(review_skill.ENABLED, review_skill.DISABLED),
-        help="Same as plai skill enable / plai skill disable.",
+        help="Same as plai config set plai_skill enabled|disabled (or plai skill enable/disable).",
     )
+
+    config = sub.add_parser(
+        "config",
+        help="Show or change operator settings in vars.yml.",
+        description=(
+            "Operator settings live in $XDG_CONFIG_HOME/ansible-plaibook/vars.yml "
+            "(default ~/.config/ansible-plaibook/vars.yml). review.yml loads them, "
+            "and -e extra-vars still win. A setting whose name looks secret is never "
+            "printed and cannot be set here: keep secrets in the environment."
+        ),
+    )
+    config_sub = config.add_subparsers(dest="config_command", metavar="ACTION")
+    config_sub.add_parser("list", help="Print every setting.")
+    config_set = config_sub.add_parser("set", help="Store one value, read as YAML (true, 14, openai).")
+    config_set.add_argument("key", metavar="KEY")
+    config_set.add_argument("value", metavar="VALUE")
+    config_add = config_sub.add_parser("add", help="Append a value to a list setting.")
+    config_add.add_argument("key", metavar="KEY")
+    config_add.add_argument("value", metavar="VALUE")
+    config_remove = config_sub.add_parser("remove", help="Unset KEY, or remove VALUE from a list setting.")
+    config_remove.add_argument("key", metavar="KEY")
+    config_remove.add_argument("value", metavar="VALUE", nargs="?")
 
     skill = sub.add_parser(
         "skill",
@@ -1279,6 +1302,48 @@ def cmd_skill(args: argparse.Namespace) -> int:
         return 2
 
 
+def cmd_config(args: argparse.Namespace) -> int:
+    """plai config list | set KEY VALUE | add KEY VALUE | remove KEY [VALUE]."""
+    action = getattr(args, "config_command", None)
+    try:
+        if action in (None, "list"):
+            settings = load_vars()
+            print(f"# {vars_path()}")
+            if settings:
+                print(operator_config.render(settings))
+            return 0
+        if action == "set":
+            if args.key == review_skill.SETTING:
+                # Same as plai skill enable/disable: it also installs or stops managing copies.
+                if args.value not in (review_skill.ENABLED, review_skill.DISABLED):
+                    raise ConfigError(f"{review_skill.SETTING} is {review_skill.ENABLED} or {review_skill.DISABLED}.")
+                return _cmd_update_skill(args.value)
+            path, value = operator_config.set_value(args.key, args.value)
+            print(f"Saved {args.key}: {operator_config.render({args.key: value}).split(': ', 1)[1]} to {path}")
+            return 0
+        if action == "add":
+            path, items, changed = operator_config.add_value(args.key, args.value)
+            if changed:
+                print(f"Saved {operator_config.render({args.key: items})} to {path}")
+            else:
+                print(f"{args.key} already has {args.value}. Nothing changed.")
+            return 0
+        if action == "remove":
+            path, changed = operator_config.remove_value(args.key, args.value)
+            if not changed:
+                what = f"{args.key} has no {args.value}" if args.value is not None else f"{args.key} is not set"
+                print(f"{what}. Nothing changed.")
+            elif args.value is None:
+                print(f"Removed {args.key} from {path}")
+            else:
+                print(f"Removed {args.value} from {args.key} in {path}")
+            return 0
+    except ConfigError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    return 2
+
+
 def cmd_update(args: argparse.Namespace) -> int:
     """Upgrade the install that is running, or install a GitHub ref into it."""
     if getattr(args, "skill", None):
@@ -1561,6 +1626,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return cmd_update(args)
         elif args.command == "skill":
             return cmd_skill(args)
+        elif args.command == "config":
+            return cmd_config(args)
         else:
             parser.print_help()
             return 2

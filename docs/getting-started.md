@@ -138,6 +138,22 @@ plai review org/repo/123 --provider openai -e review_openai_model=grok-4.7
 That sends the lenses to `https://api.x.ai/v1` when `OPENAI_BASE_URL` is
 unset. Set `XAI_API_KEY` or `GROK_API_KEY`. A non-interactive run with
 only that key and no saved provider selects `openai` and `grok-4.7`.
+
+`plai config` reads and changes that file:
+
+```bash
+plai config list                                   # every setting
+plai config set agent_family openai                # VALUE is read as YAML
+plai config set review_log_retention_days 30
+plai config add review_neutralization_org_patterns example-org   # append to a list
+plai config remove review_log_retention_days       # unset
+```
+
+`plai config set plai_skill enabled|disabled` is the same as
+`plai skill enable|disable`. A setting whose name looks secret (an API
+key, token, password) is never printed and cannot be set: keep secrets in
+the environment. `-e` still wins over the file. Writing the file drops
+YAML comments.
 Re-reviewing the same SHA is a $0 cache hit unless you pass `-f` /
 `--force`.
 
@@ -333,7 +349,8 @@ finds and asks once. The answer is saved as `plai_skill: enabled` or
 `plai_skill: disabled` in `~/.config/ansible-plaibook/vars.yml`, and
 `plai update` shows it before upgrading. A run without a terminal never
 asks and never writes a skill. Change the setting with
-`plai skill enable` or `plai skill disable` (`plai update --skill
+`plai skill enable` or `plai skill disable`, or
+`plai config set plai_skill enabled|disabled` (`plai update --skill
 enabled|disabled` still works). Disabling stops updates and leaves
 existing copies in place. `plai skill status` lists each copy and writes
 nothing.
