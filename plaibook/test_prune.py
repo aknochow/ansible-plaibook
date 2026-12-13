@@ -1,0 +1,231 @@
+# -*- coding: utf-8 -*-
+"""plai prune: what it lists, what --yes removes, and what it never touches."""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import time
+from pathlib import Path
+
+import pytest
+
+from plaibook import prune
+from plaibook.cli import main
+
+NOW = time.time()
+DAY = 86400
+OLD = NOW - 30 * DAY
+RECENT = NOW - 60  # one minute ago: inside the playbook timeout and the retention window
+
+
+def _file(path: Path, mtime: float, text: str = "x") -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    os.utime(path, (mtime, mtime))
+    return path
+
+
+def _tree(path: Path, mtime: float) -> Path:
+    _file(path / "a" / "file", mtime)
+    for item in (path / "a", path):
+        os.utime(item, (mtime, mtime))
+    return path
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.delenv("ANSIBLE_REVIEW_RUN_LEDGER_DIR", raising=False)
+    return home
+
+
+def _cache(home: Path) -> Path:
+    return home / ".cache" / "ansible-plaibook"
+
+
+def _plan(cache: Path, days: int = 14) -> prune.Plan:
+    return prune.plan_cache(cache, retention_days=days, scratch_seconds=3600, now=NOW)
+
+
+def _kinds(plan: prune.Plan) -> dict[str, set[str]]:
+    out: dict[str, set[str]] = {}
+    for item in plan.remove:
+        out.setdefault(item.kind, set()).add(item.path.name)
+    return out
+
+
+def test_cache_plan_groups_old_files_by_kind(home):
+    cache = _cache(home)
+    _tree(cache / "tmp" / "run-OLD-abc", OLD)
+    _tree(cache / "tmp" / "run-NEW-abc", RECENT)
+    _file(cache / "tmp" / "plaibook-task-failures-old1", OLD)
+    _file(cache / "tmp" / "plaibook-task-failures-new1", RECENT)
+    _tree(cache / "ee-runs" / "OldRun", OLD)
+    _tree(cache / "debug_prompts" / "old-target", OLD)
+    _file(cache / "last_run.AAAAAAAAAAAAAAAA.json", OLD)
+    _file(cache / "last_run.BBBBBBBBBBBBBBBB.json", RECENT)
+    _file(cache / "last_run.json", OLD)
+    _file(cache / "diff.full.AAAAAAAAAAAAAAAA.patch", OLD)
+    _tree(cache / "collections", OLD)
+    _file(cache / "ledger" / "host.jsonl", OLD)
+    _file(cache / "review-runs.lock", OLD)
+    plan = _plan(cache)
+    assert _kinds(plan) == {
+        "scratch": {"run-OLD-abc", "OldRun"},
+        "logs": {"plaibook-task-failures-old1", "old-target", "diff.full.AAAAAAAAAAAAAAAA.patch"},
+        "last_run": {"last_run.AAAAAAAAAAAAAAAA.json"},
+    }
+    assert plan.total() > 0
+
+
+def test_a_directory_with_one_new_file_is_not_old(home):
+    cache = _cache(home)
+    run = _tree(cache / "tmp" / "run-MIX-abc", OLD)
+    _file(run / "a" / "fresh", RECENT)
+    os.utime(run, (OLD, OLD))
+    assert _plan(cache).remove == []
+
+
+def test_zero_retention_keeps_logs_but_not_leaked_scratch(home):
+    cache = _cache(home)
+    _tree(cache / "tmp" / "run-OLD-abc", OLD)
+    _file(cache / "last_run.AAAAAAAAAAAAAAAA.json", OLD)
+    assert _kinds(_plan(cache, days=0)) == {"scratch": {"run-OLD-abc"}}
+
+
+def test_worktrees_are_removed_only_when_orphaned(home, tmp_path):
+    cache = _cache(home)
+    orphan = cache / "worktree-orphan"
+    _file(orphan / ".git", OLD, f"gitdir: {tmp_path / 'gone' / '.git' / 'worktrees' / 'x'}\n")
+    registered_gitdir = tmp_path / "repo" / ".git" / "worktrees" / "y"
+    registered_gitdir.mkdir(parents=True)
+    _file(cache / "worktree-registered" / ".git", OLD, f"gitdir: {registered_gitdir}\n")
+    (cache / "worktree-clone" / ".git").mkdir(parents=True)
+    plan = _plan(cache)
+    assert [item.path.name for item in plan.remove] == ["worktree-orphan"]
+    kept = {item.path.name: item.note for item in plan.kept}
+    assert set(kept) == {"worktree-registered", "worktree-clone"}
+    assert "unpushed" in kept["worktree-clone"]
+
+
+def test_symlinks_are_never_followed(home, tmp_path):
+    cache = _cache(home)
+    victim = _tree(tmp_path / "victim", OLD)
+    (cache / "tmp").mkdir(parents=True)
+    (cache / "tmp" / "run-LINK-abc").symlink_to(victim)
+    (cache / "worktree-link").symlink_to(victim)
+    assert _plan(cache).remove == []
+    linked = tmp_path / "linked-cache"
+    linked.symlink_to(cache)
+    plan = _plan(linked)
+    assert plan.remove == [] and plan.errors
+
+
+def test_yes_removes_the_plan_and_keeps_everything_else(home):
+    cache = _cache(home)
+    _tree(cache / "tmp" / "run-OLD-abc", OLD)
+    keep = _file(cache / "ledger" / "host.jsonl", OLD)
+    collections = _tree(cache / "collections", OLD)
+    assert main(["prune", "--yes"]) == 0
+    assert not (cache / "tmp" / "run-OLD-abc").exists()
+    assert keep.exists() and collections.exists()
+
+
+def test_dry_run_changes_nothing(home, capsys):
+    cache = _cache(home)
+    run = _tree(cache / "tmp" / "run-OLD-abc", OLD)
+    assert main(["prune"]) == 0
+    out = capsys.readouterr().out
+    assert "Would remove" in out and "Leaked clones" in out and "--yes" in out
+    assert run.exists()
+
+
+def test_yes_refuses_while_a_review_holds_the_run_lock(home, capsys):
+    cache = _cache(home)
+    run = _tree(cache / "tmp" / "run-OLD-abc", OLD)
+    fd = os.open(cache / "review-runs.lock", os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH)
+        assert main(["prune", "--yes"]) == 1
+    finally:
+        os.close(fd)
+    assert "review is running" in capsys.readouterr().err
+    assert run.exists()
+
+
+def test_reports_need_both_flags(home, capsys):
+    assert main(["prune", "--reports"]) == 2
+    assert main(["prune", "--older-than", "30d"]) == 2
+
+
+@pytest.mark.parametrize(("text", "days"), [("30", 30), ("30d", 30), ("4w", 28), (" 7D ", 7)])
+def test_parse_age(text, days):
+    assert prune.parse_age(text) == days
+
+
+@pytest.mark.parametrize("text", ["0", "0d", "", "3m", "-1", "1.5"])
+def test_parse_age_rejects(text):
+    with pytest.raises(ValueError):
+        prune.parse_age(text)
+
+
+def test_old_reports_are_removed_with_a_ledger_record(home):
+    reviews = home / ".local" / "share" / "ansible-plaibook" / "reviews"
+    old = _tree(reviews / "org" / "repo" / "feat" / "x" / "2020-01-02-abc1234", NOW)
+    new_name = time.strftime("%Y-%m-%d", time.gmtime(NOW)) + "-def5678"
+    new = _tree(reviews / "org" / "repo" / "main" / new_name, NOW)
+    other = _tree(reviews / "org" / "repo" / "notes", NOW)
+    assert main(["prune", "--reports", "--older-than", "30d", "--yes"]) == 0
+    assert not old.exists() and new.exists() and other.exists()
+    ledger = list((home / ".local" / "share" / "ansible-plaibook" / "ledger").glob("*.jsonl"))
+    records = [json.loads(line) for line in ledger[0].read_text(encoding="utf-8").splitlines()]
+    assert [(r["event"], r["path"]) for r in records] == [("pruned", str(old))]
+
+
+def test_migrate_moves_reports_and_merges_the_ledger(home):
+    legacy = home / "reviews"
+    target = legacy / "org" / "repo" / "main" / "2026-01-02-abc1234"
+    _file(target / "findings.md", OLD, "report")
+    _file(
+        target / "summary.json",
+        OLD,
+        json.dumps({"verdict": "READY_FOR_HUMAN_REVIEW", "findings_path": str(target / "findings.md")}),
+    )
+    data = home / ".local" / "share" / "ansible-plaibook"
+    clash = _file(legacy / "org" / "repo" / "main" / "2026-01-01-0000000" / "findings.md", OLD, "old")
+    _file(data / "reviews" / "org" / "repo" / "main" / "2026-01-01-0000000" / "findings.md", NOW, "new")
+    _file(_cache(home) / "ledger" / "host.jsonl", OLD, '{"run_id": "old"}\n')
+    _file(data / "ledger" / "host.jsonl", NOW, '{"run_id": "new"}\n')
+
+    assert main(["prune", "--migrate"]) == 0
+    assert (target / "findings.md").exists()
+
+    assert main(["prune", "--migrate", "--yes"]) == 0
+    moved = data / "reviews" / "org" / "repo" / "main" / "2026-01-02-abc1234"
+    assert (moved / "findings.md").read_text(encoding="utf-8") == "report"
+    summary = json.loads((moved / "summary.json").read_text(encoding="utf-8"))
+    assert summary["findings_path"] == str(moved / "findings.md")
+    assert not target.exists()
+    assert clash.read_text(encoding="utf-8") == "old"
+    ledger = (data / "ledger" / "host.jsonl").read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line)["run_id"] for line in ledger] == ["old", "new"]
+    assert not (_cache(home) / "ledger" / "host.jsonl").exists()
+
+
+def test_migrate_refuses_a_custom_output_base(home, tmp_path, capsys):
+    config = home / ".config" / "ansible-plaibook"
+    config.mkdir(parents=True)
+    (config / "vars.yml").write_text(f"review_output_base: {tmp_path / 'mine'}\n", encoding="utf-8")
+    assert main(["prune", "--migrate"]) == 2
+    assert "Move them by hand" in capsys.readouterr().err
+
+
+def test_human_size():
+    assert prune.human_size(512) == "512 B"
+    assert prune.human_size(2048) == "2.0 KB"
+    assert prune.human_size(3 * 1024**3) == "3.0 GB"

@@ -12,8 +12,9 @@ The same defaults apply on macOS. An XDG variable that is unset, empty, or
 not an absolute path is ignored, as the XDG Base Directory spec says.
 
 Before these paths, reports were written to ``~/reviews`` and the ledger to
-``~/.cache/ansible-plaibook/ledger``. :func:`legacy_reviews_dir` names the
-old reports, so prior-round briefings keep working until they are moved.
+``~/.cache/ansible-plaibook/ledger``. :func:`legacy_reviews_dir` and
+:func:`legacy_ledger_dir` name those. Prior-round briefings read the old
+reports until ``plai prune --migrate`` moves them.
 
 ``filter_plugins/plaibook_paths.py`` loads this file so review.yml computes
 the same paths without the plaibook package installed.
@@ -83,3 +84,7 @@ def legacy_reviews_dir(home: Path | None = None, env: Mapping[str, str] | None =
     """Where reports went before XDG paths: ``~/reviews``."""
     return _home(home, env) / REVIEWS_DIRNAME
 
+
+def legacy_ledger_dir(home: Path | None = None, env: Mapping[str, str] | None = None) -> Path:
+    """Where the ledger went before XDG paths: ``~/.cache/ansible-plaibook/ledger``."""
+    return _home(home, env) / ".cache" / APP_DIRNAME / LEDGER_DIRNAME
