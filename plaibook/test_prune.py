@@ -217,6 +217,56 @@ def test_migrate_moves_reports_and_merges_the_ledger(home):
     assert not (_cache(home) / "ledger" / "host.jsonl").exists()
 
 
+def test_migrate_moves_only_files_inside_review_directories(home, capsys):
+    legacy = home / "reviews"
+    report = _file(legacy / "org" / "repo" / "main" / "2026-01-02-abc1234" / "findings.md", OLD, "report")
+    mine = _file(legacy / "taxes" / "2025.pdf", OLD, "not plaibook's")
+    loose = _file(legacy / "org" / "notes.md", OLD, "not a review")
+    assert main(["prune", "--migrate", "--yes"]) == 0
+    data = home / ".local" / "share" / "ansible-plaibook" / "reviews"
+    assert (data / "org" / "repo" / "main" / "2026-01-02-abc1234" / "findings.md").exists()
+    assert not report.exists()
+    assert mine.read_text(encoding="utf-8") == "not plaibook's" and loose.exists()
+    assert not (data / "taxes").exists()
+    assert "Left in place (not inside a review directory" in capsys.readouterr().out
+
+
+def test_planning_errors_fail_the_exit_status(home, tmp_path, capsys):
+    real = tmp_path / "real-reviews"
+    real.mkdir()
+    reviews = home / ".local" / "share" / "ansible-plaibook" / "reviews"
+    reviews.parent.mkdir(parents=True)
+    reviews.symlink_to(real)
+    assert main(["prune", "--reports", "--older-than", "30d", "--yes"]) == 1
+    assert "symlink" in capsys.readouterr().err
+
+
+def test_a_busy_lock_is_reported_before_any_removing_line(home, capsys):
+    cache = _cache(home)
+    _tree(cache / "tmp" / "run-OLD-abc", OLD)
+    fd = os.open(cache / "review-runs.lock", os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH)
+        assert main(["prune", "--yes"]) == 1
+    finally:
+        os.close(fd)
+    assert "Removing" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("env", "hostname", "expected"),
+    [
+        ({"ANSIBLE_REVIEW_RUN_LEDGER_HOST": "Shared Box"}, "ignored", "shared-box"),
+        ({}, "Laptop.example.com", "laptop"),
+        ({}, "café", "caf-"),
+        ({}, "", "localhost"),
+    ],
+)
+def test_ledger_host_follows_the_playbook_rule(monkeypatch, env, hostname, expected):
+    monkeypatch.setattr(prune.socket, "gethostname", lambda: hostname)
+    assert prune.ledger_host(env) == expected
+
+
 def test_migrate_refuses_a_custom_output_base(home, tmp_path, capsys):
     config = home / ".config" / "ansible-plaibook"
     config.mkdir(parents=True)

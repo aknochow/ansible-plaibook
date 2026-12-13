@@ -43,7 +43,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Iterator
+from typing import Callable, Iterator, Mapping
 
 from plaibook import paths
 from plaibook.playbook import RUNTIME_TMP_DIRNAME
@@ -64,6 +64,7 @@ _DIFF_PAIR = re.compile(r"diff\.(full|screened)\.[A-Za-z0-9_-]+\.patch")
 _REVIEW_DIR = re.compile(r"(\d{4}-\d{2}-\d{2})-[0-9a-f]{7,40}")
 _AGE = re.compile(r"(\d+)\s*([dw]?)")
 _MAX_REPORT_DEPTH = 12
+_HOST_CHARS = re.compile(r"[^a-z0-9_.-]")
 
 KIND_LABELS = {
     "scratch": "Leaked clones and run scratch",
@@ -269,10 +270,14 @@ def plan_migration(legacy_reviews: Path, reviews: Path, legacy_ledger: Path, led
             dirs[:] = [name for name in dirs if not os.path.islink(os.path.join(root, name))]
             for name in files:
                 source = Path(root) / name
-                if source.is_symlink():
+                relative = source.relative_to(legacy_reviews)
+                # Only files inside a YYYY-MM-DD-<sha> review directory: ~/reviews is
+                # a common folder name, and anything else in it is not plaibook's.
+                in_review = any(_REVIEW_DIR.fullmatch(part) for part in relative.parts[:-1])
+                if source.is_symlink() or not in_review:
                     plan.conflicts.append(source)
                     continue
-                dest = reviews / source.relative_to(legacy_reviews)
+                dest = reviews / relative
                 if dest.exists() or dest.is_symlink():
                     plan.conflicts.append(source)
                     continue
@@ -478,11 +483,15 @@ def apply(
     return result
 
 
-def ledger_host() -> str:
-    """The ledger file name for this machine, the same rule the playbook uses."""
-    name = socket.gethostname().split(".")[0].lower()
-    cleaned = "".join(char if char.isalnum() or char in "_.-" else "-" for char in name)
-    return cleaned or "localhost"
+def ledger_host(env: Mapping[str, str] | None = None) -> str:
+    """The ledger file name for this machine, by review_run_ledger_host's rule.
+
+    ANSIBLE_REVIEW_RUN_LEDGER_HOST first, then the short host name, lowered,
+    with anything outside ``[a-z0-9_.-]`` replaced by ``-``.
+    """
+    environ = os.environ if env is None else env
+    name = (environ.get("ANSIBLE_REVIEW_RUN_LEDGER_HOST") or "").strip() or socket.gethostname().split(".")[0]
+    return _HOST_CHARS.sub("-", name.lower()) or "localhost"
 
 
 def human_size(size: int) -> str:

@@ -1440,18 +1440,20 @@ def cmd_prune(args: argparse.Namespace) -> int:
             return 2
         plans.append(prune_mod.plan_migration(where["legacy_reviews"], reviews, where["legacy_ledger"], ledger))
     plan = prune_mod.merge(*plans)
-    _print_prune_plan(plan, applied=args.yes, retention=days)
-    if not args.yes:
-        if plan.remove or plan.moves or plan.ledger_merges:
+    planning_failed = 1 if plan.errors else 0
+    has_work = bool(plan.remove or plan.moves or plan.ledger_merges)
+    lock = None
+    if args.yes and has_work:
+        try:
+            lock = prune_mod.acquire_run_lock(where["cache"])
+        except prune_mod.PruneError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    _print_prune_plan(plan, applied=lock is not None, retention_days=days)
+    if lock is None:
+        if has_work:
             print("Nothing was changed. Run plai prune again with --yes (and the same options) to do this.")
-        return 0
-    if not (plan.remove or plan.moves or plan.ledger_merges):
-        return 0
-    try:
-        lock = prune_mod.acquire_run_lock(where["cache"])
-    except prune_mod.PruneError as exc:
-        print(str(exc), file=sys.stderr)
-        return 1
+        return planning_failed
     try:
         result = prune_mod.apply(
             plan,
@@ -1466,10 +1468,10 @@ def cmd_prune(args: argparse.Namespace) -> int:
     freed = sum(item.size for item in result.removed)
     print(f"Removed {len(result.removed)} item(s), {prune_mod.human_size(freed)}.", end="")
     print(f" Moved {result.moved} file(s)." if (plan.moves or plan.ledger_merges) else "")
-    return 1 if result.errors else 0
+    return 1 if result.errors or planning_failed else 0
 
 
-def _print_prune_plan(plan: "prune_mod.Plan", *, applied: bool, retention: int) -> None:
+def _print_prune_plan(plan: "prune_mod.Plan", *, applied: bool, retention_days: int) -> None:
     verb = "Removing" if applied else "Would remove"
     if plan.remove:
         print(f"{verb}:")
@@ -1481,14 +1483,17 @@ def _print_prune_plan(plan: "prune_mod.Plan", *, applied: bool, retention: int) 
         print(f"  {'Total':<32} {len(plan.remove):>5}  {prune_mod.human_size(plan.total()):>9}")
     else:
         print("Nothing to remove.")
-        if retention == 0:
+        if retention_days == 0:
             print("  review_log_retention_days is 0, so logs and last_run files are kept.")
     if plan.moves or plan.ledger_merges:
         size = sum(move.size for move in plan.moves) + sum(item[2] for item in plan.ledger_merges)
         print(f"{'Moving' if applied else 'Would move'} {len(plan.moves)} report file(s) and "
               f"{len(plan.ledger_merges)} ledger file(s), {prune_mod.human_size(size)}.")
     if plan.conflicts:
-        print(f"Left in place (already at the destination, or a symlink): {len(plan.conflicts)} file(s).")
+        print(
+            "Left in place (not inside a review directory, already at the destination, or a symlink): "
+            f"{len(plan.conflicts)} file(s)."
+        )
         for path in plan.conflicts[:5]:
             print(f"  {path}")
     if plan.kept:
