@@ -129,7 +129,7 @@ the gemini file is compiled with `--universal`.
 | `openshell.gateway` | CLI and local gateway the review workflow starts | `OPENSHELL_VERSION=v0.1.12`. Installer source commit `2b9b535669d7348d109ca3193a8114eb30d53435`. sha256 `83d3bdc5ef140ccfa4cdbca02a0777b8754ebf560d44645b626022db975f97d8` | `.github/openshell-pins.env` |
 | `openshell.sandbox-image` | Guest image the review runs inside | `ghcr.io/nvidia/openshell-community/sandboxes/base@sha256:aeef1c63f00e2913ea002ccb3aaf925f338b5c5d70e63576f0d95c16a138044e` | `.github/openshell-pins.env` |
 
-`bump-openshell-pins.yml` opens a pull request when OpenShell publishes a release, the SDK moves, or the image moves. The OpenShell smoke check starts that gateway and a sandbox, with no secrets. After a merge, `scripts/move_review_pin.py` moves `review.checkout` and then `review.caller`, in two pull requests. That step stays manual, because a bot that edits those pins would need permission to edit workflow files.
+`bump-openshell-pins.yml` opens a pull request when OpenShell publishes a release, the SDK moves, or the image moves. It resolves and locks in a job with no credentials. A second job commits only the files the bump script owns, through the GitHub API, so the commit is signed. The OpenShell smoke check starts that gateway and a sandbox, with no secrets. After a merge, `scripts/move_review_pin.py` moves `review.checkout` and then `review.caller`, in two pull requests. That step stays manual, because a bot that edits those pins would need permission to edit workflow files.
 
 The gateway and the Python SDK share a major version (`0.1`). They do
 not share a patch number. Bumping the SDK does not by itself
@@ -162,7 +162,9 @@ The base image, `registry.access.redhat.com/hi/python:3.12-builder`, is
 pinned by its index digest in `execution-environment.yml` and quoted in
 `scripts/test_ee_image.py`. `bump-ee-base.yml` moves both with
 `scripts/bump_ee_base.py` once Red Hat's signature on the new digest
-verifies, and opens the pull request as plai-crew.
+verifies, and opens the pull request as plai-crew. The check runs in
+a job with no credentials. A second job commits the two files through
+the GitHub API, so the commit is signed.
 
 `plai review --ee` adds no pin. Its default image is
 `ghcr.io/aknochow/plaibook-ee:<plaibook version>`, computed from

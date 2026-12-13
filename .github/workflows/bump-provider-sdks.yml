@@ -69,11 +69,13 @@ jobs:
         run: |
           set -euo pipefail
           out="${RUNNER_TEMP}/provider-sdk-bump"
-          # A path the bump deleted stays out of files/ and is committed as a deletion.
+          # A bump only rewrites files; anything else stops the run.
           while IFS= read -r path; do
-            if [ -f "${path}" ]; then
-              install -D -m 0644 "${path}" "${out}/files/${path}"
+            if [ ! -f "${path}" ] || [ -L "${path}" ]; then
+              echo "::error::${path} is not a regular file"
+              exit 1
             fi
+            install -D -m 0644 "${path}" "${out}/files/${path}"
           done < "${out}/paths"
 
       - name: Upload the changed files
@@ -83,6 +85,8 @@ jobs:
           name: provider-sdk-bump
           path: ${{ runner.temp }}/provider-sdk-bump/
           if-no-files-found: error
+          # The action skips dot paths such as .github/ by default.
+          include-hidden-files: true
           retention-days: 1
 
   publish:
@@ -139,6 +143,7 @@ jobs:
             --headline "chore(deps): bump provider SDKs" \
             --body "Signed-off-by: plai-crew[bot] <5277323+plai-crew[bot]@users.noreply.github.com>" \
             --root "${out}/files" \
+            --no-delete \
             --allow execution-environment-requirements.in \
             --allow execution-environment-requirements.txt \
             --allow plaibook/hashed/claude.in \

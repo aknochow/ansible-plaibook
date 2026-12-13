@@ -7,7 +7,8 @@ by GitHub and shows as Verified. This script points the branch at --base,
 creating it if needed, then commits the named paths from the working tree on
 top. A named path that no longer exists on disk is committed as a deletion.
 --root reads the files from another directory, such as a downloaded artifact,
-and each --allow names a path the commit may touch.
+and each --allow names a path the commit may touch. --no-delete makes a
+missing path an error instead of a deletion.
 The token comes from GH_TOKEN and is never printed.
 """
 
@@ -63,7 +64,7 @@ def check_path(name: str) -> str:
 
 
 def file_changes(
-    paths: list[str], root: Path, allowed: frozenset[str] | None = None
+    paths: list[str], root: Path, allowed: frozenset[str] | None = None, delete: bool = True
 ) -> dict[str, list[dict[str, str]]]:
     additions, deletions = [], []
     for name in paths:
@@ -80,6 +81,8 @@ def file_changes(
             additions.append({"path": name, "contents": contents})
         elif local.exists():
             raise ValueError(f"{name} is not a regular file")
+        elif not delete:
+            raise ValueError(f"{name} is missing and deletions are refused")
         else:
             deletions.append({"path": name})
     if not additions and not deletions:
@@ -118,8 +121,9 @@ def signed_commit(
     paths: list[str],
     root: Path,
     allowed: frozenset[str] | None = None,
+    delete: bool = True,
 ) -> str:
-    changes = file_changes(paths, root, allowed)
+    changes = file_changes(paths, root, allowed, delete)
     reset_branch(request, repo, branch, base)
     variables = {"input": commit_input(repo, branch, base, headline, body, changes)}
     result = request("POST", "/graphql", {"query": MUTATION, "variables": variables})
@@ -140,6 +144,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--allow", action="append", default=None, help="a path the commit may touch (repeatable; default: any)"
     )
+    parser.add_argument(
+        "--no-delete", action="store_true", help="fail on a missing path instead of committing a deletion"
+    )
     parser.add_argument("paths", nargs="+", help="repository-relative paths to commit")
     args = parser.parse_args(argv)
     token = os.environ.get("GH_TOKEN", "")
@@ -158,6 +165,7 @@ def main(argv: list[str] | None = None) -> int:
             args.paths,
             args.root or Path.cwd(),
             frozenset(args.allow) if args.allow is not None else None,
+            not args.no_delete,
         )
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
