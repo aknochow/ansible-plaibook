@@ -47,9 +47,11 @@ except ImportError:  # pragma: no cover - AAP/EE path without the CLI package
 
     def _progress_allowed_roots() -> list[str]:
         roots: list[str] = []
-        cache_tmp = os.path.join(
-            os.path.expanduser("~"), ".cache", "ansible-plaibook", "tmp"
+        xdg = (os.environ.get("XDG_CACHE_HOME") or "").strip()
+        base = xdg if os.path.isabs(xdg) else os.path.join(
+            os.environ.get("HOME") or os.path.expanduser("~"), ".cache"
         )
+        cache_tmp = os.path.join(base, "ansible-plaibook", "tmp")
         for raw in (tempfile.gettempdir(), cache_tmp):
             try:
                 real = os.path.realpath(raw)
@@ -128,7 +130,8 @@ DOCUMENTATION = """
     short_description: Write coarse review stages for the plaibook spinner.
     description:
       - When PLAIBOOK_PROGRESS_FILE names a CLI-owned regular file under
-        the process temp directory or ~/.cache/ansible-plaibook/tmp
+        the process temp directory or the plaibook cache's tmp/
+        ($XDG_CACHE_HOME/ansible-plaibook/tmp, default ~/.cache/ansible-plaibook/tmp)
         (prefix plaibook-progress-), writes a one-line stage name each
         time the review moves to a new main stage. Other values are
         ignored. Checkout includes review_clone_url / the git module

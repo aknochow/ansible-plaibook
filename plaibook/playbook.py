@@ -16,6 +16,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from plaibook.paths import APP_DIRNAME, cache_dir
+
 PLAYBOOK_NAME = "review.yml"
 ANSIBLE_CFG_NAME = "ansible.cfg"
 ENV_ROOT = "PLAIBOOK_ROOT"
@@ -23,7 +25,7 @@ ENV_TIMEOUT = "PLAIBOOK_PLAYBOOK_TIMEOUT"
 DEFAULT_PLAYBOOK_TIMEOUT_SECONDS = 3600
 RUN_ID_CHARS = string.ascii_letters + string.digits
 RUN_ID_LENGTH = 16
-CACHE_DIRNAME = "ansible-plaibook"
+CACHE_DIRNAME = APP_DIRNAME
 RUNTIME_TMP_DIRNAME = "tmp"
 
 
@@ -61,8 +63,8 @@ def generate_run_id() -> str:
 
 
 def last_run_dir(home: Path | None = None) -> Path:
-    root = home if home is not None else Path.home()
-    return root / ".cache" / CACHE_DIRNAME
+    """plaibook's cache: ``$XDG_CACHE_HOME/ansible-plaibook``, see :mod:`plaibook.paths`."""
+    return cache_dir(home)
 
 
 def runtime_tmp_dir(home: Path | None = None) -> Path:

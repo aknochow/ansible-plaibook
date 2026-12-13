@@ -13,7 +13,7 @@
 - name: "Resolve this dump's destination path: {{ dump_prompt_name }}"
   ansible.builtin.set_fact:
     dump_prompt_dest: >-
-      {{ lookup('env', 'HOME') }}/.cache/ansible-plaibook/debug_prompts/{{ review_branch | regex_replace('[^A-Za-z0-9_.-]', '_') }}/{{ dump_prompt_name }}.txt
+      {{ ('cache' | plaibook_dir) }}/debug_prompts/{{ review_branch | regex_replace('[^A-Za-z0-9_.-]', '_') }}/{{ dump_prompt_name }}.txt
 
 - name: "Dump the rendered prompt: {{ dump_prompt_name }}"
   ansible.builtin.copy:

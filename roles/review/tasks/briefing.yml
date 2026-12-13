@@ -17,7 +17,7 @@
       - "'..' not in review_branch.split('/')"
     fail_msg: "review_org_repo/review_branch must not contain '..' path segments (possible path traversal)"
 
-# review_output_base (~/reviews) is a controller-local cross-run
+# review_output_base (default <data dir>/reviews) is a controller-local cross-run
 # history tree, never something that lives on a delegated/sandboxed
 # host. ansible.builtin.find handles a nonexistent base path
 # gracefully (empty file list, no failure), so no separate existence
@@ -36,14 +36,41 @@
     file_type: file
   register: _prior_review_findings_files
 
+# Reports went to ~/reviews before the XDG data directory. Until they are
+# moved, a target whose reports are all there still
+# gets its prior-round briefing and same-commit fast path. Only for the
+# default review_output_base: an operator or test that points it somewhere
+# else gets exactly that directory.
+- name: Find prior reviews in the legacy ~/reviews when the default base has none
+  ansible.builtin.find:
+    paths: "{{ review_legacy_output_base }}/{{ review_org_repo }}/{{ review_branch }}"
+    patterns: ["findings.md"]
+    recurse: true
+    depth: 2
+    file_type: file
+  register: _prior_review_legacy_files
+  when:
+    - _prior_review_findings_files.files | length == 0
+    - review_default_output_base is defined
+    - review_output_base == review_default_output_base
+    - review_legacy_output_base | default('', true) | length > 0
+    - review_legacy_output_base != review_output_base
+
+- name: Choose the directory that holds the prior reviews
+  ansible.builtin.set_fact:
+    review_prior_output_base: "{{ review_legacy_output_base if _use_legacy else review_output_base }}"
+    _prior_review_files: "{{ _prior_review_legacy_files.files if _use_legacy else _prior_review_findings_files.files }}"
+  vars:
+    _use_legacy: "{{ (_prior_review_legacy_files.files | default([]) | length) > 0 }}"
+
 - name: Pick the latest prior-review directory
   find_latest_prior_review:
-    dirs_with_findings: "{{ _prior_review_findings_files.files | map(attribute='path') | map('dirname') | map('basename') | list }}"
+    dirs_with_findings: "{{ _prior_review_files | map(attribute='path') | map('dirname') | map('basename') | list }}"
   register: _latest_prior_review
 
 - name: Read the latest prior review's findings.md if one was found
   ansible.builtin.slurp:
-    path: "{{ review_output_base }}/{{ review_org_repo }}/{{ review_branch }}/{{ _latest_prior_review.latest_dir }}/findings.md"
+    path: "{{ review_prior_output_base }}/{{ review_org_repo }}/{{ review_branch }}/{{ _latest_prior_review.latest_dir }}/findings.md"
   register: _prior_review_raw
   when: _latest_prior_review.found
 
@@ -66,7 +93,7 @@
   block:
     - name: Slurp the prior review's summary.json
       ansible.builtin.slurp:
-        path: "{{ review_output_base }}/{{ review_org_repo }}/{{ review_branch }}/{{ _latest_prior_review.latest_dir }}/summary.json"
+        path: "{{ review_prior_output_base }}/{{ review_org_repo }}/{{ review_branch }}/{{ _latest_prior_review.latest_dir }}/summary.json"
       register: _prior_review_summary_raw
 
     - name: Decode the prior review's summary

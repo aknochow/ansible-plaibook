@@ -498,8 +498,13 @@ def build_navigator_command(
     options: list[str],
     extra_env: Mapping[str, str] | None = None,
     verbosity: int = 0,
+    legacy_reviews_root: Path | None = None,
 ) -> list[str]:
     read_only, container_root, python_path = playbook_mounts(playbook_root, package_dir)
+    if legacy_reviews_root is not None:
+        # Reports from before the XDG data directory, read for prior-round
+        # briefings only. Read-only: new reports go to reviews_root.
+        read_only = [*read_only, (legacy_reviews_root, str(legacy_reviews_root))]
     for path in (*(host for host, _ in read_only), reviews_root):
         if ":" in str(path) or "," in str(path):
             raise EeError(f"{path} contains ':' or ',', which a container volume mount cannot express.")
