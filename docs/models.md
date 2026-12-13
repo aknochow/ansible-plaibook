@@ -177,7 +177,7 @@ How it differs from the API providers (`openai`, `xai`, `gemini`,
 |---|---|---|
 | Credential | an API key or Vertex | your Claude Code login (keychain or `CLAUDE_CODE_OAUTH_TOKEN`) |
 | What a run costs | billed per token; `cost_basis: api` | nothing per call; `cost_usd` is the API equivalent |
-| Limits | the provider's API rate limits | your plan's five-hour and weekly limits; a lens, explore or continuity call that reaches one stops the run |
+| Limits | the provider's API rate limits | your plan's five-hour and weekly limits; a lens, explore or continuity call that reaches one stops the run; a verify call that reaches one leaves that finding inconclusive |
 | Explore and verify tools | plaibook's own read and search tools | Claude Code's Read, Grep and Glob, inside the SDK |
 | Where those tools run | the OpenShell sandbox when it is on | your machine, in the checkout under review |
 | Tool-call budget | `review_explore_max_tool_calls` | `review_explore_claude_cli_max_turns` and `review_verify_claude_cli_max_turns` |
