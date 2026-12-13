@@ -80,10 +80,10 @@ def test_execution_environment_builds_from_the_pin_file():
     for pin in (
         "ansible-core==2.19.14",
         "ansible-runner==2.4.3",
-        "anthropic[vertex]==2.18.0",
-        "claude-agent-sdk==0.2.190",
-        "google-genai==3.8.0",
-        "openai==3.66.0",
+        "anthropic[vertex]==2.20.0",
+        "claude-agent-sdk==0.2.193",
+        "google-genai==3.9.0",
+        "openai==3.68.0",
         "xai-sdk==1.21.0",
     ):
         assert pin in locked
