@@ -163,7 +163,8 @@ def test_main_write_moves_the_quoted_sha(tmp_path, monkeypatch):
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs" / "dependency-map.md").write_text(f"| `collection.xai` | ansible-xai | `{old}` |\n")
     (tmp_path / "scripts").mkdir()
-    (tmp_path / "scripts" / "test_openshell_collection_pin.py").write_text('ALLOWED_SHA = "other"\n')
+    guard = tmp_path / "scripts" / "test_openshell_collection_pin.py"
+    guard.write_text(f'ALLOWED_SHA = "{old}"\nOTHER = "0df6de7215c55aca40938a59fb700a18abe33dae"\n')
     monkeypatch.setattr(
         "bump_collection_pins.fetch_default_branch_sha",
         lambda owner, repo: {
@@ -174,7 +175,8 @@ def test_main_write_moves_the_quoted_sha(tmp_path, monkeypatch):
     monkeypatch.setattr("bump_collection_pins.compare_pin_to_head", lambda *args: "ahead")
     assert main(["--file", str(requirements), "--write"]) == 0
     assert (tmp_path / "docs" / "dependency-map.md").read_text() == f"| `collection.xai` | ansible-xai | `{new}` |\n"
-    assert (tmp_path / "scripts" / "test_openshell_collection_pin.py").read_text() == 'ALLOWED_SHA = "other"\n'
+    # The fetch guard moves with the pin; an unmoved pin's SHA stays.
+    assert guard.read_text() == f'ALLOWED_SHA = "{new}"\nOTHER = "0df6de7215c55aca40938a59fb700a18abe33dae"\n'
 
 
 def test_quoting_files_quote_the_real_pins():
