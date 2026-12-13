@@ -30,7 +30,7 @@ from typing import Mapping
 import yaml
 
 from plaibook import __version__
-from plaibook.config import CONFIG_DIRNAME, VARS_NAME, ConfigError, load_vars, vars_path
+from plaibook.config import CONFIG_DIRNAME, SECRET_NAME, VARS_NAME, ConfigError, load_vars, vars_path
 from plaibook.playbook import ANSIBLE_CFG_NAME, PLAYBOOK_NAME, ansible_tool_bin, last_run_dir, last_run_path
 
 IMAGE_REPOSITORY = "ghcr.io/aknochow/plaibook-ee"
@@ -51,7 +51,7 @@ SIGNING_ISSUER = "https://token.actions.githubusercontent.com"
 SIGNING_WORKFLOW = "https://github.com/aknochow/ansible-plaibook/.github/workflows/ee-publish.yml"
 
 # Names like review_openai_max_tokens are settings, so only a trailing "token" counts.
-_SECRET_VAR = re.compile(r"(?i)(api_?key|private_?key|secret|password|passwd|credential|bearer|(?:^|_)token$)")
+_SECRET_VAR = SECRET_NAME
 
 # What the navigator process needs to find the container engine. Everything
 # else is dropped: ansible-runner copies every ANSIBLE_* variable into the

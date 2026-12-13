@@ -1319,7 +1319,7 @@ def cmd_config(args: argparse.Namespace) -> int:
                     raise ConfigError(f"{review_skill.SETTING} is {review_skill.ENABLED} or {review_skill.DISABLED}.")
                 return _cmd_update_skill(args.value)
             path, value = operator_config.set_value(args.key, args.value)
-            print(f"Saved {args.key}: {operator_config.render({args.key: value}).split(': ', 1)[1]} to {path}")
+            print(f"Saved {operator_config.render({args.key: value})} to {path}")
             return 0
         if action == "add":
             path, items, changed = operator_config.add_value(args.key, args.value)

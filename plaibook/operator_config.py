@@ -26,10 +26,10 @@ from typing import Any, Mapping
 
 import yaml
 
-from plaibook.config import FAMILIES, ConfigError, load_vars, unknown_provider_message, vars_path
+from plaibook.config import FAMILIES, SECRET_NAME, ConfigError, load_vars, unknown_provider_message, vars_path
 
-# The same names `plai review --ee` leaves out of the container's copy.
-SECRET_NAME = re.compile(r"(?i)(api_?key|private_?key|secret|password|passwd|credential|bearer|(?:^|_)token$)")
+# Settings that take one value; add would turn them into a list.
+SINGLE_VALUE = frozenset({"agent_family", "review_log_retention_days", "plai_skill", "review_output_base"})
 _KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 HIDDEN = "(hidden: the name looks secret)"
 
@@ -98,6 +98,9 @@ def render(settings: Mapping[str, Any]) -> str:
 def write_vars(settings: Mapping[str, Any], *, path: Path | None = None, env: Mapping[str, str] | None = None) -> Path:
     """Replace vars.yml with *settings*. Atomic, and private when created."""
     target = path if path is not None else vars_path(env=env)
+    # A dotfile manager often makes vars.yml a symlink. Write the file it
+    # points to, so the link stays and its target gets the change.
+    target = Path(os.path.realpath(target))
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         mode = os.stat(target).st_mode & 0o777 if target.exists() else 0o600
@@ -130,6 +133,8 @@ def add_value(key: str, text: str, *, env: Mapping[str, str] | None = None) -> t
     """Append to a list setting. Returns the path, the list, and whether it changed."""
     check_key(key)
     check_not_secret(key)
+    if key in SINGLE_VALUE:
+        raise ConfigError(f"{key} takes one value. Use plai config set {key} VALUE.")
     value = parse_value(text)
     settings = load_vars(env=env)
     current = settings.get(key, [])

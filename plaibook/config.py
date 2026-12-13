@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any, Mapping, TextIO
@@ -25,6 +26,15 @@ def unknown_provider_message(name: object, where: str = "") -> str:
     if str(name).strip().lower() in REMOVED_FAMILIES:
         message += f". The {str(name).strip().lower()} provider was removed from plaibook."
     return message
+
+
+# A setting whose name matches is never printed by plai config and is left
+# out of the vars.yml copy plai review --ee gives the container. It goes by
+# name only. "token" must be a whole word, so max_tokens settings still show.
+SECRET_NAME = re.compile(
+    r"(?i)(api_?key|access_?key|private_?key|secret|password|passwd|passphrase|credential|bearer"
+    r"|cookie|session|auth(?:orization)?(?:_|$)|(?:^|_)token(?:_|$))"
+)
 
 
 class ConfigError(Exception):

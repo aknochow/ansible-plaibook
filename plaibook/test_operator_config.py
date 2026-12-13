@@ -93,10 +93,10 @@ def test_add_and_remove_list_items(vars_file, capsys):
 
 
 def test_add_refuses_a_scalar_setting(vars_file, capsys):
-    assert main(["config", "set", "agent_family", "openai"]) == 0
-    assert main(["config", "add", "agent_family", "x"]) == 2
+    assert main(["config", "set", "review_label", "one"]) == 0
+    assert main(["config", "add", "review_label", "x"]) == 2
     assert "not a list" in capsys.readouterr().err
-    assert main(["config", "remove", "agent_family", "openai"]) == 2
+    assert main(["config", "remove", "review_label", "one"]) == 2
 
 
 def test_list_never_prints_a_secret_value(vars_file, capsys):
@@ -116,6 +116,45 @@ def test_a_broken_file_is_reported(vars_file, capsys):
     vars_file.write_text("a: [\n", encoding="utf-8")
     assert main(["config", "list"]) == 2
     assert "cannot parse" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["aws_access_key_id", "ssh_passphrase", "authorization", "auth_header", "github_token_file", "token_value",
+     "session_id", "cookie", "GITLAB_TOKEN"],
+)
+def test_more_secret_names_are_hidden_and_refused(vars_file, capsys, name):
+    vars_file.parent.mkdir(parents=True)
+    vars_file.write_text(f"{name}: s3cr3t\n", encoding="utf-8")
+    assert main(["config", "list"]) == 0
+    assert "s3cr3t" not in capsys.readouterr().out
+    assert main(["config", "set", name, "x"]) == 2
+
+
+@pytest.mark.parametrize("name", ["review_openai_max_completion_tokens", "review_author", "agent_family"])
+def test_ordinary_names_are_shown(vars_file, capsys, name):
+    vars_file.parent.mkdir(parents=True)
+    vars_file.write_text(f"{name}: visible\n", encoding="utf-8")
+    assert main(["config", "list"]) == 0
+    assert f"{name}: visible" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("name", ["agent_family", "review_log_retention_days", "plai_skill"])
+def test_add_refuses_single_value_settings(vars_file, capsys, name):
+    assert main(["config", "add", name, "x"]) == 2
+    assert "takes one value" in capsys.readouterr().err
+    assert not vars_file.exists()
+
+
+def test_a_symlinked_vars_file_stays_a_symlink(vars_file, tmp_path):
+    real = tmp_path / "dotfiles" / "vars.yml"
+    real.parent.mkdir()
+    real.write_text("agent_family: claude\n", encoding="utf-8")
+    vars_file.parent.mkdir(parents=True)
+    vars_file.symlink_to(real)
+    assert main(["config", "set", "agent_family", "openai"]) == 0
+    assert vars_file.is_symlink()
+    assert _read(real) == {"agent_family": "openai"}
 
 
 def test_helpers():
