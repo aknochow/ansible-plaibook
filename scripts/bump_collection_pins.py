@@ -16,7 +16,7 @@ no pull request.
 
 Usage:
     python3 scripts/bump_collection_pins.py              # dry-run
-    python3 scripts/bump_collection_pins.py --write
+    python3 scripts/bump_collection_pins.py --write   # also moves the SHA in QUOTING
     python3 scripts/bump_collection_pins.py --check      # exit 1 if stale
     python3 scripts/bump_collection_pins.py --json
 """
@@ -50,6 +50,11 @@ GITHUB_URL_RE = re.compile(
 # HEAD. Third-party release SHAs (ansible-collections/*) stay on the
 # tagged commit; floating those to main would silently upgrade runtime.
 BUMP_OWNERS = frozenset({"aknochow"})
+# Files that quote a pinned SHA and move with it, relative to the
+# requirements file's directory. A missing file is skipped.
+QUOTING = ("docs/dependency-map.md", "scripts/test_openshell_collection_pin.py")
+# Every file a bump may change. bump-collection-pins.yml commits nothing else.
+COMMIT_PATHS = ("collections-requirements.yml", *QUOTING)
 
 
 @dataclass(frozen=True)
@@ -159,6 +164,24 @@ def apply_pin_changes(text: str, changes: list[PinChange], pins: list[GitShaPin]
     if ended_with_newline:
         new_text += newline
     return new_text
+
+
+def move_quotes(root: Path, changes: list[PinChange]) -> list[str]:
+    """Replace each moved full SHA in the QUOTING files. Returns the files changed."""
+    moved = {c.current: c.latest for c in changes if c.stale and len(c.current) == 40}
+    changed = []
+    for name in QUOTING:
+        path = root / name
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        new = text
+        for old, latest in moved.items():
+            new = new.replace(old, latest)
+        if new != text:
+            path.write_text(new, encoding="utf-8")
+            changed.append(name)
+    return changed
 
 
 def _github_headers() -> dict[str, str]:
@@ -357,8 +380,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.write and stale:
         path.write_text(apply_pin_changes(text, changes, pins), encoding="utf-8")
+        quoted = move_quotes(path.parent, changes)
         if not args.as_json:
             print(f"wrote {len(stale)} pin(s) to {path}")
+            for name in quoted:
+                print(f"moved the quoted SHA in {name}")
 
     if args.check and stale:
         print(f"{len(stale)} SHA pin(s) behind default-branch HEAD", file=sys.stderr)
