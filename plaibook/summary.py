@@ -163,6 +163,10 @@ def format_pretty(document: dict[str, Any], *, full: bool = False) -> str:
         if cache_line:
             lines.append(cache_line)
 
+        merge_line = _merge_state_line(target)
+        if merge_line:
+            lines.append(merge_line)
+
         if skipped or verdict.upper() == "NOTHING_TO_TRIAGE":
             lines.extend(_skipped_lines(target))
         elif empty_range:
@@ -334,6 +338,44 @@ def _guardian_block_line(document: dict[str, Any], target: dict[str, Any]) -> st
         f"  blocked by ai-guardian ({label}): independent of lens scores; "
         "see findings.md Security Scan"
     )
+
+
+def _merge_state_line(target: dict[str, Any]) -> str | None:
+    """Where a PR stands against its base. Informational; the verdict does not use it.
+
+    Clean and unknown print nothing unless the head is behind:
+    the line is there to catch the PR a human would otherwise have to
+    check in the forge's merge box. A behind count is shown whatever the
+    state, because GitHub often has not computed the state yet when the
+    count is already known.
+    """
+    state = target.get("merge_state")
+    if not isinstance(state, dict):
+        return None
+    kind = str(state.get("state") or "")
+    base = sanitize_display_line(state.get("base") or "its base")
+    behind = state.get("behind_by")
+    behind_text = ""
+    if isinstance(behind, int) and not isinstance(behind, bool) and behind > 0:
+        behind_text = f"{behind} commit{'s' if behind != 1 else ''} behind {base}"
+    if kind == "conflicts":
+        text = f"conflicts with {base}" + (f", {behind_text}" if behind_text else "")
+        return f"  merge: {text}. Rebase or merge {base} before merging."
+    if kind == "behind" or behind_text:
+        text = behind_text or f"behind {base}"
+        extra = {
+            "blocked": "; also blocked by branch rules",
+            "unstable": "; some checks are not passing",
+            "draft": "; draft pull request",
+        }.get(kind, "")
+        return f"  merge: {text}{extra}. This review read the head as it is, not merged with {base}."
+    if kind == "blocked":
+        return f"  merge: blocked into {base} (required reviews, checks, or branch rules)."
+    if kind == "draft":
+        return "  merge: draft pull request."
+    if kind == "unstable":
+        return f"  merge: some checks are not passing; it can still merge into {base}."
+    return None
 
 
 def _cache_hit_line(document: dict[str, Any], target: dict[str, Any]) -> str | None:
