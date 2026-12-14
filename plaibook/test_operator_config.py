@@ -120,7 +120,8 @@ def test_a_broken_file_is_reported(vars_file, capsys):
 
 @pytest.mark.parametrize(
     "name",
-    ["api-key", "github.token", "my-token", "private.key", "auth-header",
+    ["githubAccessToken", "tokenValue", "AUTHTOKEN", "api-key", "github.token", "my-token", "private.key",
+     "auth-header",
      "aws_access_key_id", "ssh_passphrase", "authorization", "auth_header", "github_token_file", "token_value",
      "session_id", "cookie", "GITLAB_TOKEN"],
 )
@@ -193,3 +194,10 @@ def test_remove_never_echoes_the_value(vars_file, capsys):
     assert main(["config", "add", "items", "other"]) == 0
     assert main(["config", "add", "items", "other"]) == 0
     assert "s3cr3t" not in capsys.readouterr().out
+
+
+def test_remove_takes_out_one_item(vars_file):
+    vars_file.parent.mkdir(parents=True)
+    vars_file.write_text("items: [a, b, a]\n", encoding="utf-8")
+    assert main(["config", "remove", "items", "a"]) == 0
+    assert _read(vars_file)["items"] == ["b", "a"]

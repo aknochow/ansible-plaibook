@@ -177,5 +177,6 @@ def remove_value(key: str, text: str | None = None, *, env: Mapping[str, str] | 
     value = parse_value(text)
     if not any(_same(item, value) for item in current):
         return vars_path(env=env), False
-    settings[key] = [item for item in current if not _same(item, value)]
+    position = next(index for index, item in enumerate(current) if _same(item, value))
+    settings[key] = current[:position] + current[position + 1 :]
     return write_vars(settings, env=env), True
