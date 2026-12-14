@@ -211,6 +211,39 @@ def test_old_reports_are_removed_with_a_ledger_record(home):
     assert [(r["event"], r["path"]) for r in records] == [("pruned", str(old))]
 
 
+def test_reports_are_kept_when_the_ledger_directory_is_a_symlink(home, tmp_path, capsys):
+    data = home / ".local" / "share" / "ansible-plaibook"
+    old = _tree(data / "reviews" / "org" / "repo" / "main" / "2020-01-02-abc1234", NOW)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (data / "ledger").symlink_to(elsewhere)
+    assert main(["prune", "--reports", "--older-than", "30d", "--yes"]) == 1
+    assert old.exists()
+    assert list(elsewhere.iterdir()) == []
+    assert "symlink" in capsys.readouterr().err
+
+
+def test_reports_are_kept_when_the_ledger_file_is_a_symlink(home, tmp_path):
+    data = home / ".local" / "share" / "ansible-plaibook"
+    old = _tree(data / "reviews" / "org" / "repo" / "main" / "2020-01-02-abc1234", NOW)
+    (data / "ledger").mkdir(parents=True)
+    victim = _file(tmp_path / "victim.jsonl", NOW, "")
+    (data / "ledger" / f"{prune.ledger_host()}.jsonl").symlink_to(victim)
+    assert main(["prune", "--reports", "--older-than", "30d", "--yes"]) == 1
+    assert old.exists()
+    assert victim.read_text(encoding="utf-8") == ""
+
+
+def test_a_ledger_record_never_follows_a_symlinked_directory(tmp_path):
+    target = tmp_path / "target"
+    target.mkdir()
+    ledger = tmp_path / "ledger"
+    ledger.symlink_to(target)
+    with pytest.raises(OSError):
+        prune._ledger_record(ledger, "host", prune.Item("reports", tmp_path / "r", 1, ""))
+    assert list(target.iterdir()) == []
+
+
 def test_migrate_moves_reports_and_merges_the_ledger(home):
     legacy = home / "reviews"
     target = legacy / "org" / "repo" / "main" / "2026-01-02-abc1234"

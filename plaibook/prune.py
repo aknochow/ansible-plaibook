@@ -340,8 +340,19 @@ def _remove(item: Item) -> None:
         os.close(parent)
 
 
+def _open_ledger(ledger: Path, host: str) -> int:
+    """Open <host>.jsonl for appending: the directory without following a symlink, then the file inside it."""
+    _make_parents(ledger, ledger, 0o700)
+    directory = os.open(ledger, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        return os.open(
+            f"{host}.jsonl", os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600, dir_fd=directory
+        )
+    finally:
+        os.close(directory)
+
+
 def _ledger_record(ledger: Path, host: str, item: Item) -> None:
-    ledger.mkdir(mode=0o700, parents=True, exist_ok=True)
     record = {
         "ts": datetime.now(timezone.utc).isoformat(),
         "event": "pruned",
@@ -349,8 +360,7 @@ def _ledger_record(ledger: Path, host: str, item: Item) -> None:
         "path": str(item.path),
         "bytes": item.size,
     }
-    fd = os.open(ledger / f"{host}.jsonl", os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "a", encoding="utf-8") as handle:
+    with os.fdopen(_open_ledger(ledger, host), "a", encoding="utf-8") as handle:
         handle.write(json.dumps(record, separators=(",", ":")) + "\n")
 
 
@@ -474,7 +484,16 @@ def apply(
         if on_error:
             on_error(message)
 
+    ledger_ok = True
+    if any(item.kind == "reports" for item in plan.remove):
+        try:
+            os.close(_open_ledger(ledger, host))  # the same open each record uses
+        except OSError as exc:
+            ledger_ok = False
+            fail(f"ledger {ledger}: {exc}. Reports were kept, since their removal could not be recorded.")
     for item in plan.remove:
+        if item.kind == "reports" and not ledger_ok:
+            continue
         try:
             _remove(item)
         except FileNotFoundError:
