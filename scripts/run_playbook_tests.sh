@@ -16,7 +16,9 @@ if [[ -z "${ANSIBLE_COLLECTIONS_PATH:-}" ]]; then
   # A keyed cache always wins, even with no collections in it. The flat
   # collections/ (what plai used before, any pins) is the fallback only
   # when this checkout has no keyed cache yet.
-  _collections="${HOME}/.cache/ansible-plaibook/collections"
+  _xdg_cache="${XDG_CACHE_HOME:-}"
+  [[ "${_xdg_cache}" == /* ]] || _xdg_cache="${HOME}/.cache"
+  _collections="${_xdg_cache}/ansible-plaibook/collections"
   _pins="$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "${REPO_ROOT}/collections-requirements.yml" 2>/dev/null || true)"
   if [[ -n "${_pins}" && -d "${_collections}/${_pins}" ]]; then
     export ANSIBLE_COLLECTIONS_PATH="${_collections}/${_pins}"
@@ -38,6 +40,7 @@ export GIT_COMMITTER_EMAIL="test-committer@example.com"
 
 PLAYBOOKS=(
   "tests/test_briefing_missing_summary.yml"
+  "tests/test_briefing_legacy_reviews.yml"
   "tests/test_briefing_snapshot.yml"
   "tests/test_checklist_execution.yml"
   "tests/test_claude_cli_lens_jobs.yml"
@@ -82,6 +85,11 @@ echo "Running ${#PLAYBOOKS[@]} offline Ansible playbook test(s)..."
 # Verify and explore playbooks swap in tests/library/verify_provider_stub.py
 # (no live provider) via ANSIBLE_LIBRARY.
 STUB_LIBRARY="${REPO_ROOT}/tests/library"
+
+# Each playbook gets its own HOME. plaibook's data and cache paths follow
+# XDG_DATA_HOME and XDG_CACHE_HOME first, so a developer's own values
+# would send test reports into their real directories.
+unset XDG_DATA_HOME XDG_CACHE_HOME
 
 # One playbook, called through xargs below. Its own HOME, TMPDIR, and stub
 # files keep it from racing the others over last_run.json, the review output

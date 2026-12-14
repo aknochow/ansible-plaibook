@@ -1,0 +1,154 @@
+---
+# Reports moved from ~/reviews to the XDG data directory. Until the old
+# reports are moved, briefing.yml reads a target's prior review from the
+# legacy directory when the default review_output_base has none for it.
+# A review_output_base set to another directory gets exactly that
+# directory. No live repo
+# or model. The defaults are pointed at temp directories, so the real home
+# is never read.
+#
+# Usage:
+#   ansible-playbook tests/test_briefing_legacy_reviews.yml
+
+- name: Test briefing.yml's legacy ~/reviews fallback
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    review_delegate_host: ""
+    review_repo_path: "{{ fixture_dir.path }}"
+    review_target_ref: "target_ref"
+    review_source_ref: "HEAD"
+    review_short_sha: "abc1234"
+    review_branch: "test-briefing-legacy"
+    review_org_repo: "test/briefing-legacy"
+    review_number: "test-briefing-legacy"
+    # review_output_base stays the role default, which is this value.
+    review_default_output_base: "{{ fixture_output.path }}/data/reviews"
+    review_legacy_output_base: "{{ fixture_output.path }}/home-reviews"
+    legacy_dir: "{{ review_legacy_output_base }}/{{ review_org_repo }}/{{ review_branch }}/2026-01-02-{{ review_short_sha }}"
+    new_dir: "{{ review_default_output_base }}/{{ review_org_repo }}/{{ review_branch }}/2026-01-03-def5678"
+
+  tasks:
+    - name: Create a throwaway fixture repo directory
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: "briefing-legacy-repo-"
+      register: fixture_dir
+
+    - name: Create a throwaway output directory
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: "briefing-legacy-output-"
+      register: fixture_output
+
+    - name: Build a fixture repo with one change after target_ref
+      ansible.builtin.shell:
+        cmd: |
+          set -e
+          git init -q
+          git config user.email test@test.com
+          git config user.name Test
+          echo base > README.md
+          git add -A
+          git commit -q -m base
+          git tag target_ref
+          echo change >> README.md
+          git commit -q -am change
+        chdir: "{{ fixture_dir.path }}"
+      changed_when: false
+      timeout: 30
+
+    - name: Create the prior review directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0755"
+      loop:
+        - "{{ legacy_dir }}"
+        - "{{ new_dir }}"
+
+    - name: Seed a complete prior review for this commit in the legacy directory
+      ansible.builtin.copy:
+        dest: "{{ legacy_dir }}/{{ item.name }}"
+        mode: "0600"
+        content: "{{ item.content }}"
+      loop:
+        - name: findings.md
+          content: |
+            ---
+            commit: {{ review_short_sha }}
+            verdict: READY_FOR_HUMAN_REVIEW
+            ---
+            Legacy prior review.
+        - name: summary.json
+          content: '{"verdict": "READY_FOR_HUMAN_REVIEW", "score_overall": 100.0, "findings": []}'
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Run briefing.yml with only the legacy prior review
+      ansible.builtin.include_role:
+        name: review
+        tasks_from: briefing
+        public: true
+
+    - name: Assert the legacy prior review is the briefing and the fast-path source
+      ansible.builtin.assert:
+        that:
+          - review_output_base == review_default_output_base
+          - _latest_prior_review.found
+          - review_prior_output_base == review_legacy_output_base
+          - "'Legacy prior review.' in review_prior_review_md"
+          - review_prior_summary.verdict == 'READY_FOR_HUMAN_REVIEW'
+          - same_commit_fast_path | bool
+        fail_msg: "prior base={{ review_prior_output_base }} found={{ _latest_prior_review.found }}"
+
+    - name: Seed a prior review for another commit in the new directory
+      ansible.builtin.copy:
+        dest: "{{ new_dir }}/findings.md"
+        mode: "0600"
+        content: |
+          ---
+          commit: def5678
+          verdict: NEEDS_CHANGES
+          ---
+          New-path prior review.
+
+    - name: Run briefing.yml with a prior review in both directories
+      ansible.builtin.include_role:
+        name: review
+        tasks_from: briefing
+        public: true
+
+    - name: Assert the new directory wins once it has a prior review
+      ansible.builtin.assert:
+        that:
+          - review_prior_output_base == review_default_output_base
+          - _latest_prior_review.latest_dir == '2026-01-03-def5678'
+          - "'New-path prior review.' in review_prior_review_md"
+          - not (same_commit_fast_path | bool)
+
+    - name: Run briefing.yml with review_output_base set to another, empty directory
+      ansible.builtin.include_role:
+        name: review
+        tasks_from: briefing
+        public: true
+      vars:
+        review_output_base: "{{ fixture_output.path }}/explicit"
+
+    - name: Assert another review_output_base never reads the legacy directory
+      ansible.builtin.assert:
+        that:
+          - not _latest_prior_review.found
+          - review_prior_output_base == fixture_output.path ~ '/explicit'
+          - review_prior_review_md == ''
+          - not (same_commit_fast_path | bool)
+
+    - name: Clean up the fixture directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ fixture_dir.path }}"
+        - "{{ fixture_output.path }}"
