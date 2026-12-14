@@ -55,8 +55,12 @@ _TOKEN_COUNT_WORDS = frozenset(
 _COUNT_ONLY_AFTER = {"read": {"cache"}, "write": {"cache"}, "new": {"max", "min"}}
 
 
+_CAMEL_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+
+
 def _secret_tokens_word(text: str) -> bool:
-    words = re.split(r"[_.-]", text.lower())
+    spaced = _CAMEL_BOUNDARY.sub("_", text)  # githubTokens -> github_Tokens, maxNewTokens -> max_New_Tokens
+    words = re.split(r"[_.-]", spaced.lower())
     for index, word in enumerate(words):
         if word != "tokens":
             continue
