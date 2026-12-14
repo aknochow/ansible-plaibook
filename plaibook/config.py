@@ -41,6 +41,8 @@ _CAMEL_SECRET = re.compile(
     r"[A-Za-z0-9](?:Token|Secret|Password|Passwd|Passphrase|Credential|Cookie|Session|Bearer|Auth"
     r"|Key)(?![a-z])"
 )
+# All-capitals names with no separator before the word: SSHKEY, GITHUBTOKEN.
+_UPPER_SECRET = re.compile(r"[A-Z0-9](?:TOKEN|KEYS?|AUTH)(?![A-Za-z0-9])")
 # A bare "key" word: github_key, ssh-key, deploy.key.
 _KEY_WORD = re.compile(r"(?i)(?:^|[_.-])keys?(?:[_.-]|$)")
 
@@ -48,7 +50,8 @@ _KEY_WORD = re.compile(r"(?i)(?:^|[_.-])keys?(?:[_.-]|$)")
 def is_secret_name(name: object) -> bool:
     """True when a setting's name looks like it holds a secret."""
     text = str(name)
-    return bool(SECRET_NAME.search(text) or _CAMEL_SECRET.search(text) or _KEY_WORD.search(text))
+    patterns = (SECRET_NAME, _CAMEL_SECRET, _UPPER_SECRET, _KEY_WORD)
+    return any(pattern.search(text) for pattern in patterns)
 
 
 class ConfigError(Exception):

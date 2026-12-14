@@ -98,17 +98,17 @@ _DEFAULTS = Path("roles") / "review" / "defaults" / "main.yml"
 
 
 @functools.lru_cache(maxsize=1)
-def known_settings() -> frozenset[str]:
-    """Setting names plaibook defines, read from this install's role defaults."""
+def declared_settings() -> dict[str, Any]:
+    """Settings plaibook defines and their defaults, from the role defaults and review.yml's play vars."""
     from plaibook.playbook import PLAYBOOK_NAME, PlaybookNotFoundError, find_playbook_root
 
-    names: set[str] = set()
     try:
         root = find_playbook_root()
+    except PlaybookNotFoundError:  # no playbook tree: only the fixed names
+        return {}
+    try:
         defaults = yaml.safe_load((root / _DEFAULTS).read_text(encoding="utf-8"))
         plays = yaml.safe_load((root / PLAYBOOK_NAME).read_text(encoding="utf-8"))
-    except (PlaybookNotFoundError, FileNotFoundError):  # no playbook tree: only the fixed names
-        return _SHOWN_KEYS
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         raise ConfigError(f"cannot read plaibook's own settings list: {exc}") from exc
     if not isinstance(defaults, dict) or not isinstance(plays, list):
@@ -116,12 +116,18 @@ def known_settings() -> frozenset[str]:
             "cannot read plaibook's own settings list: the review role defaults must be a mapping "
             "and review.yml a list of plays."
         )
-    names.update(str(key) for key in defaults)
+    declared: dict[str, Any] = {}
     for play in plays:
         play_vars = play.get("vars") if isinstance(play, dict) else None
         if isinstance(play_vars, dict):
-            names.update(str(key) for key in play_vars)
-    return _SHOWN_KEYS | frozenset(names)
+            declared.update((str(key), value) for key, value in play_vars.items())
+    declared.update((str(key), value) for key, value in defaults.items())
+    return declared
+
+
+def known_settings() -> frozenset[str]:
+    """Setting names plaibook defines, read from this install's role defaults and review.yml."""
+    return _SHOWN_KEYS | frozenset(declared_settings())
 
 
 def shown(key: object) -> bool:
@@ -249,7 +255,12 @@ def add_value(key: str, text: str, *, env: Mapping[str, str] | None = None) -> t
     value = parse_value(text)
     with _locked(env):
         settings = load_vars(env=env)
-        current = settings.get(key, [])
+        if key in settings:
+            current = settings[key]
+        elif isinstance(declared_settings().get(key), list):
+            current = []
+        else:
+            raise ConfigError(f"{key} is not a list setting. Use plai config set {key} VALUE.")
         if not isinstance(current, list):
             raise ConfigError(f"{key} is {type(current).__name__}, not a list. Use plai config set {key} VALUE.")
         if any(_same(item, value) for item in current):

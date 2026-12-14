@@ -92,6 +92,27 @@ def test_add_and_remove_list_items(vars_file, capsys):
     assert "not set" in capsys.readouterr().out
 
 
+def test_add_refuses_an_unset_scalar_setting(vars_file, capsys):
+    assert main(["config", "add", "review_explore_enabled", "true"]) == 2
+    assert "not a list" in capsys.readouterr().err
+    assert not vars_file.exists()
+
+
+def test_a_missing_defaults_file_in_a_playbook_tree_is_an_error(vars_file, monkeypatch, tmp_path, capsys):
+    from plaibook import operator_config
+
+    root = tmp_path / "tree"
+    root.mkdir()
+    (root / "review.yml").write_text("- hosts: localhost\n", encoding="utf-8")
+    monkeypatch.setattr("plaibook.playbook.find_playbook_root", lambda *a, **k: root)
+    operator_config.declared_settings.cache_clear()
+    try:
+        assert main(["config", "set", "agent_family", "openai"]) == 2
+        assert "settings list" in capsys.readouterr().err
+    finally:
+        operator_config.declared_settings.cache_clear()
+
+
 def test_add_refuses_a_scalar_setting(vars_file, capsys):
     assert main(["config", "set", "review_extra_notes", "one"]) == 0
     assert main(["config", "add", "review_extra_notes", "x"]) == 2
@@ -126,7 +147,7 @@ def test_a_broken_file_is_reported(vars_file, capsys):
      "api-key", "github.token", "my-token", "private.key",
      "auth-header",
      "aws_access_key_id", "ssh_passphrase", "authorization", "auth_header", "github_token_file", "token_value",
-     "session_id", "cookie", "GITLAB_TOKEN"],
+     "session_id", "cookie", "GITLAB_TOKEN", "SSHKEY", "githubSSHKEY", "GITHUBTOKEN"],
 )
 def test_more_secret_names_are_hidden_and_refused(vars_file, capsys, name):
     vars_file.parent.mkdir(parents=True)
@@ -266,12 +287,12 @@ def test_a_broken_settings_list_is_an_error_not_a_silent_fallback(vars_file, mon
     (root / "roles" / "review" / "defaults" / "main.yml").write_text("a: [\n", encoding="utf-8")
     (root / "review.yml").write_text("- hosts: localhost\n", encoding="utf-8")
     monkeypatch.setattr("plaibook.playbook.find_playbook_root", lambda *a, **k: root)
-    operator_config.known_settings.cache_clear()
+    operator_config.declared_settings.cache_clear()
     try:
         assert main(["config", "set", "agent_family", "openai"]) == 2
         assert "settings list" in capsys.readouterr().err
     finally:
-        operator_config.known_settings.cache_clear()
+        operator_config.declared_settings.cache_clear()
 
 
 def test_a_rejected_agent_family_is_not_echoed(vars_file, capsys):
@@ -291,12 +312,12 @@ def test_a_settings_list_of_the_wrong_shape_is_an_error(vars_file, monkeypatch, 
     (root / "roles" / "review" / "defaults" / "main.yml").write_text(defaults, encoding="utf-8")
     (root / "review.yml").write_text(review, encoding="utf-8")
     monkeypatch.setattr("plaibook.playbook.find_playbook_root", lambda *a, **k: root)
-    operator_config.known_settings.cache_clear()
+    operator_config.declared_settings.cache_clear()
     try:
         assert main(["config", "set", "agent_family", "openai"]) == 2
         assert "settings list" in capsys.readouterr().err
     finally:
-        operator_config.known_settings.cache_clear()
+        operator_config.declared_settings.cache_clear()
 
 
 def test_concurrent_changes_are_not_lost(vars_file):
