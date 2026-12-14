@@ -118,6 +118,7 @@ _LENS_FAMILY = re.compile(r"dispatch lenses via provider-native module \(agent_f
 _LENS_RETRY = re.compile(r"retry the (security|review) lens")
 _EXPLORE_TURN = re.compile(r"explore turn (\d{1,4})")
 _VERIFY_FINDING = re.compile(r"verify finding (\d{1,4}) of (\d{1,4})")
+_LENS_DETAIL = re.compile(r"(security \+ review) \(([a-z_]+)\)")
 _DETAIL_CHARS = re.compile(r"[^a-z0-9_ ./+(),-]")
 MAX_DETAIL = 80
 
@@ -183,15 +184,22 @@ def sanitize_clone_url(url: str) -> str:
     return rendered[:MAX_CLONE_URL_DISPLAY]
 
 
-def format_stage_line(stage: str, *, clone_url: str | None = None, detail: str | None = None) -> str:
+def format_stage_line(
+    stage: str, *, clone_url: str | None = None, detail: str | None = None, effort: str | None = None
+) -> str:
     """Human spinner line: the stage, then the current step after ' · '.
 
-    Checkout includes the git URL when the playbook has it.
+    Checkout includes the git URL when the playbook has it. The lenses
+    step also names the effort, inside its parentheses.
     """
     url = sanitize_clone_url(clone_url or "")
     if stage == "checkout" and url:
         return f"{stage} ({url})"
-    step = sanitize_detail(detail or "")
+    step = detail or ""
+    match = _LENS_DETAIL.fullmatch(step)
+    if stage == "lenses" and effort and match:
+        step = f"{match.group(1)} ({match.group(2)}, {effort})"
+    step = sanitize_detail(step)
     return f"{stage} · {step}" if step else stage
 
 

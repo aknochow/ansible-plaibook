@@ -187,6 +187,12 @@ def test_format_stage_line_adds_a_bounded_safe_detail():
 
     assert format_stage_line("explore", detail="turn 2") == "explore · turn 2"
     assert format_stage_line("lenses") == "lenses"
+    assert format_stage_line("lenses", detail="security + review (openai)", effort="lens high, tools none") == (
+        "lenses · security + review (openai, lens high, tools none)"
+    )
+    assert format_stage_line("lenses", detail="retrying the review lens", effort="high") == (
+        "lenses · retrying the review lens"
+    )
     line = format_stage_line("verify", detail="finding 1/2 \x1b[31m token=sk-ABC" + "x" * 200)
     assert "\x1b" not in line and "=" not in line and len(line) <= len("verify · ") + 80
     assert format_stage_line("checkout", clone_url="https://github.com/o/r.git", detail="ignored") == (

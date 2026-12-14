@@ -34,7 +34,9 @@ except ImportError:  # pragma: no cover - AAP/EE path without the CLI package
     def stage_for_task(name: str) -> str | None:
         return None
 
-    def format_stage_line(stage: str, *, clone_url: str | None = None, detail: str | None = None) -> str:
+    def format_stage_line(
+        stage: str, *, clone_url: str | None = None, detail: str | None = None, effort: str | None = None
+    ) -> str:
         return stage
 
     def detail_for_task(name: str) -> str | None:
@@ -206,10 +208,9 @@ class CallbackModule(CallbackBase):
             self._write_line()
 
     def _write_line(self) -> None:
-        detail = self._detail
-        if detail and self._stage == "lenses" and self._effort and detail.endswith(")"):
-            detail = f"{detail[:-1]}, {self._effort})"
-        line = format_stage_line(self._stage, clone_url=self._clone_url, detail=detail)
+        line = format_stage_line(
+            self._stage, clone_url=self._clone_url, detail=self._detail, effort=self._effort or None
+        )
         if not line or line == self._line:
             return
         if not write_progress_line(self._path, line):
