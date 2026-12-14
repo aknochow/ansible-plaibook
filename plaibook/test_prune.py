@@ -347,6 +347,51 @@ def test_ledger_host_follows_the_playbook_rule(monkeypatch, env, hostname, expec
     assert prune.ledger_host(env) == expected
 
 
+def test_a_configured_ledger_host_wins(monkeypatch):
+    monkeypatch.setattr(prune.socket, "gethostname", lambda: "laptop")
+    env = {"ANSIBLE_REVIEW_RUN_LEDGER_HOST": "from-env"}
+    assert prune.ledger_host(env, configured="Shared Box") == "shared-box"
+    assert prune.ledger_host(env, configured="") == "from-env"
+
+
+def test_report_prune_records_go_to_the_configured_ledger_host(home):
+    data = home / ".local" / "share" / "ansible-plaibook"
+    _tree(data / "reviews" / "org" / "repo" / "main" / "2020-01-02-abc1234", NOW)
+    config = home / ".config" / "ansible-plaibook"
+    config.mkdir(parents=True)
+    (config / "vars.yml").write_text("review_run_ledger_host: team-box\n", encoding="utf-8")
+    assert main(["prune", "--reports", "--older-than", "30d", "--yes"]) == 0
+    assert [path.name for path in (data / "ledger").iterdir()] == ["team-box.jsonl"]
+
+
+def test_an_unreadable_directory_is_a_planning_error(home, monkeypatch):
+    cache = _cache(home)
+    (cache / "tmp").mkdir(parents=True)
+    real_scandir = prune.os.scandir
+
+    def denied(path):
+        if str(path) == str(cache / "tmp"):
+            raise PermissionError(13, "Permission denied", str(path))
+        return real_scandir(path)
+
+    monkeypatch.setattr(prune.os, "scandir", denied)
+    plan = _plan(cache)
+    assert any("cannot read" in message for message in plan.errors)
+
+
+def test_a_partly_unreadable_tree_is_never_old(tmp_path, monkeypatch):
+    tree = _tree(tmp_path / "scratch", OLD)
+    real_walk = prune.os.walk
+
+    def walk(path, *args, onerror=None, **kwargs):
+        if onerror is not None:
+            onerror(PermissionError(13, "Permission denied", str(tree / "locked")))
+        yield from real_walk(path, *args, **kwargs)
+
+    monkeypatch.setattr(prune.os, "walk", walk)
+    assert prune._newest_mtime(tree) > OLD
+
+
 def test_migrate_refuses_a_custom_output_base(home, tmp_path, capsys):
     config = home / ".config" / "ansible-plaibook"
     config.mkdir(parents=True)

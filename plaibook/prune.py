@@ -154,22 +154,30 @@ def _newest_mtime(path: Path) -> float:
         return time.time()
     if not path.is_dir() or path.is_symlink():
         return newest
-    for root, dirs, files in os.walk(path, followlinks=False):
+    unreadable: list[OSError] = []
+    for root, dirs, files in os.walk(path, followlinks=False, onerror=unreadable.append):
         for name in (*files, *dirs):
             try:
                 newest = max(newest, os.lstat(os.path.join(root, name)).st_mtime)
             except OSError:
                 continue
+    if unreadable:
+        return time.time()  # part of it cannot be read, so it cannot be shown to be old
     return newest
 
 
-def _entries(path: Path) -> list[os.DirEntry]:
+def _entries(path: Path, errors: list[str] | None = None) -> list[os.DirEntry]:
+    """A directory's entries. A missing one is empty; one that cannot be read is an error."""
     if path.is_symlink() or not path.is_dir():
         return []
     try:
         with os.scandir(path) as it:
             return list(it)
-    except OSError:
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        if errors is not None:
+            errors.append(f"cannot read {path}: {exc.strerror or exc}")
         return []
 
 
@@ -215,16 +223,16 @@ def plan_cache(cache: Path, *, retention_days: int, scratch_seconds: float, now:
             plan.remove.append(Item(kind, path, tree_size(path), note))
 
     tmp = cache / RUNTIME_TMP_DIRNAME
-    for entry in _entries(tmp):
+    for entry in _entries(tmp, plan.errors):
         if _RUN_SCRATCH.fullmatch(entry.name):
             consider("scratch", Path(entry.path), scratch_cutoff)
         elif _TASK_FAILURES.fullmatch(entry.name):
             consider("logs", Path(entry.path), log_cutoff)
-    for entry in _entries(cache / EE_RUNS_DIRNAME):
+    for entry in _entries(cache / EE_RUNS_DIRNAME, plan.errors):
         consider("scratch", Path(entry.path), scratch_cutoff)
-    for entry in _entries(cache / DEBUG_PROMPTS_DIRNAME):
+    for entry in _entries(cache / DEBUG_PROMPTS_DIRNAME, plan.errors):
         consider("logs", Path(entry.path), log_cutoff)
-    for entry in _entries(cache):
+    for entry in _entries(cache, plan.errors):
         path = Path(entry.path)
         if _LAST_RUN.fullmatch(entry.name) and entry.is_file(follow_symlinks=False):
             consider("last_run", path, log_cutoff)
@@ -237,17 +245,17 @@ def plan_cache(cache: Path, *, retention_days: int, scratch_seconds: float, now:
     return plan
 
 
-def _review_dirs(base: Path, depth: int = 0) -> Iterator[Path]:
+def _review_dirs(base: Path, errors: list[str], depth: int = 0) -> Iterator[Path]:
     """Directories named ``YYYY-MM-DD-<sha>`` under ``base``, without following symlinks."""
     if depth > _MAX_REPORT_DEPTH:
         return
-    for entry in _entries(base):
+    for entry in _entries(base, errors):
         if not entry.is_dir(follow_symlinks=False):
             continue
         if _REVIEW_DIR.fullmatch(entry.name):
             yield Path(entry.path)
         else:
-            yield from _review_dirs(Path(entry.path), depth + 1)
+            yield from _review_dirs(Path(entry.path), errors, depth + 1)
 
 
 def plan_reports(reviews: Path, *, older_than_days: int, now: float) -> Plan:
@@ -256,7 +264,7 @@ def plan_reports(reviews: Path, *, older_than_days: int, now: float) -> Plan:
         plan.errors.append(f"{reviews} is a symlink; plai prune leaves it alone.")
         return plan
     cutoff = datetime.fromtimestamp(now - older_than_days * 86400, tz=timezone.utc).date()
-    for path in _review_dirs(reviews):
+    for path in _review_dirs(reviews, plan.errors):
         match = _REVIEW_DIR.fullmatch(path.name)
         try:
             day = datetime.strptime(match.group(1), "%Y-%m-%d").date()
@@ -270,7 +278,10 @@ def plan_reports(reviews: Path, *, older_than_days: int, now: float) -> Plan:
 def plan_migration(legacy_reviews: Path, reviews: Path, legacy_ledger: Path, ledger: Path) -> Plan:
     plan = Plan()
     if legacy_reviews.is_dir() and not legacy_reviews.is_symlink() and legacy_reviews.resolve() != reviews.resolve():
-        for root, dirs, files in os.walk(legacy_reviews, followlinks=False):
+        def unreadable(exc: OSError) -> None:
+            plan.errors.append(f"cannot read {exc.filename}: {exc.strerror or exc}")
+
+        for root, dirs, files in os.walk(legacy_reviews, followlinks=False, onerror=unreadable):
             dirs[:] = [name for name in dirs if not os.path.islink(os.path.join(root, name))]
             for name in files:
                 source = Path(root) / name
@@ -288,7 +299,7 @@ def plan_migration(legacy_reviews: Path, reviews: Path, legacy_ledger: Path, led
                 rewrite = legacy_reviews if name.startswith("summary") and name.endswith(".json") else None
                 plan.moves.append(Move(source, dest, tree_size(source), rewrite))
     if legacy_ledger.is_dir() and not legacy_ledger.is_symlink() and legacy_ledger.resolve() != ledger.resolve():
-        for entry in _entries(legacy_ledger):
+        for entry in _entries(legacy_ledger, plan.errors):
             if entry.name.endswith(".jsonl") and entry.is_file(follow_symlinks=False):
                 source = Path(entry.path)
                 plan.ledger_merges.append((source, ledger / entry.name, tree_size(source)))
@@ -526,14 +537,19 @@ def apply(
     return result
 
 
-def ledger_host(env: Mapping[str, str] | None = None) -> str:
+def ledger_host(env: Mapping[str, str] | None = None, configured: object = None) -> str:
     """The ledger file name for this machine, by review_run_ledger_host's rule.
 
-    ANSIBLE_REVIEW_RUN_LEDGER_HOST first, then the short host name, lowered,
-    with anything outside ``[a-z0-9_.-]`` replaced by ``-``.
+    A review_run_ledger_host set in vars.yml (``configured``) wins, as it does
+    over the role default. Then ANSIBLE_REVIEW_RUN_LEDGER_HOST, then the short
+    host name. Lowered, with anything outside ``[a-z0-9_.-]`` replaced by ``-``.
     """
     environ = os.environ if env is None else env
-    name = environ.get("ANSIBLE_REVIEW_RUN_LEDGER_HOST") or socket.gethostname().split(".")[0]
+    name = (
+        (str(configured) if configured not in (None, "") else "")
+        or environ.get("ANSIBLE_REVIEW_RUN_LEDGER_HOST")
+        or socket.gethostname().split(".")[0]
+    )
     return _HOST_CHARS.sub("-", name.lower()) or "localhost"
 
 

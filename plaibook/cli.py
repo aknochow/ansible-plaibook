@@ -1458,7 +1458,7 @@ def cmd_prune(args: argparse.Namespace) -> int:
         result = prune_mod.apply(
             plan,
             ledger=ledger,
-            host=prune_mod.ledger_host(),
+            host=prune_mod.ledger_host(configured=operator_vars.get("review_run_ledger_host")),
             reviews=reviews,
             legacy_reviews=where["legacy_reviews"],
             on_error=lambda message: print(f"  could not change {message}", file=sys.stderr),
