@@ -26,7 +26,7 @@ from plaibook.playbook import (
 
 REQUIREMENTS_NAME = "collections-requirements.yml"
 COLLECTIONS_DIRNAME = "collections"
-PIN_KEY_LENGTH = 16
+PIN_KEY_LENGTH = 64  # the whole sha256: pin sets never share a cache
 STAMP_NAME = ".requirements.sha256"
 LOCK_NAME = "collections.lock"
 ENV_COLLECTIONS = "ANSIBLE_COLLECTIONS_PATH"
@@ -155,7 +155,7 @@ def collections_dir(home: Path | None = None, playbook_root: Path | None = None)
     """The collection cache for one pin set.
 
     Each set of pins (one collections-requirements.yml) gets its own
-    directory, ``collections/<first 16 hex of its sha256>``, so a ``--root``
+    directory, ``collections/<sha256 hex>``, so a ``--root``
     checkout or another plai install with different pins never rewrites the
     collections a concurrent review is using. Without a playbook root (or
     without a requirements file) this is the shared parent directory.

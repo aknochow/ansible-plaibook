@@ -87,7 +87,7 @@ def test_ensure_collections_installs_into_isolated_cache(tmp_path, monkeypatch):
     recorded = _install_spies(monkeypatch)
     dest = ensure_collections(playbook, home=home, galaxy_bin="ansible-galaxy")
     assert dest.parent == home / ".cache" / "ansible-plaibook" / "collections"
-    assert len(dest.name) == 16
+    assert len(dest.name) == 64
     assert dest.is_dir()
     assert ".ansible" not in str(dest)
     assert recorded, "expected GitHub-first install on first run"
@@ -1174,14 +1174,14 @@ def test_unused_pin_sets_are_removed_after_a_month(tmp_path):
     from plaibook.collections import _remove_unused_pin_sets
 
     base = tmp_path / "collections"
-    current, old, recent = base / ("a" * 16), base / ("b" * 16), base / ("c" * 16)
+    current, old, recent = base / ("a" * 64), base / ("b" * 64), base / ("c" * 64)
     other = base / "ansible_collections"
     for path in (current, old, recent, other):
         path.mkdir(parents=True)
         (path / ".requirements.sha256").write_text("x\n")
     month = 31 * 86400
     os.utime(old / ".requirements.sha256", (_time.time() - month, _time.time() - month))
-    linked = base / ("d" * 16)
+    linked = base / ("d" * 64)
     linked.symlink_to(old)
     _remove_unused_pin_sets(current)
     assert not old.exists() and current.exists() and recent.exists() and other.exists()
