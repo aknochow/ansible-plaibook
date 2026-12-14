@@ -437,6 +437,8 @@ class TestOpenaiIsXaiEndpoint:
             "https://user:api.x.ai@evil.example/v1",
             "https://notapi.x.ai/v1",
             "https://x.ai/v1",
+            "http://api.x.ai/v1",  # cleartext: never send the key
+            "HTTP://API.X.AI/v1",
             "",
             None,
             "not a url",

@@ -1,0 +1,107 @@
+---
+# Fast, no-LLM verification of the review_lens_models validation
+# (lenses.yml's "Fail loudly if multi-model lenses are requested for a
+# family that does not support them"): a scalar string, a mapping, and
+# a list containing a non-string must all be rejected loudly, BEFORE
+# any dispatch happens.
+#
+# Fail-safe: openai_chat_module points at the stub, which refuses to
+# call a live provider when OPENAI_CHAT_STUB_FILE is unset -- so even a
+# validation regression never makes a real API call from this test; it
+# just fails differently (and the message assert then fails).
+#
+# Usage:
+#   ansible-playbook tests/test_multi_model_validation.yml
+
+- name: Test that malformed review_lens_models values are rejected loudly
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    review_delegate_host: ""
+    review_write_artifact: false
+    agent_family: openai
+    openai_chat_module: openai_chat_stub
+    review_org_repo: "test/multi-model-validation-fixture"
+    review_branch: "test-validation-branch"
+    review_number: "11"
+    review_agent_model: "stub-model-a"
+    briefing_domains: []
+    review_prior_review_md: ""
+    review_extra_notes: ""
+    review_full_diff: "diff --git a/a.py b/a.py\n+x = 1\n"
+    review_context: ""
+
+  tasks:
+    - name: Create a throwaway review_output_base
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: "multi-model-validation-"
+      register: fixture_output
+
+    - name: Initialize per-run facts
+      ansible.builtin.set_fact:
+        pipeline_agent_calls: []
+        review_output_base: "{{ fixture_output.path }}"
+
+    - name: Scalar string must be rejected (it would loop over its characters)
+      block:
+        - ansible.builtin.include_role:
+            name: review
+            tasks_from: lenses
+            public: true
+          vars:
+            review_lens_models: "grok-4.7"
+      rescue:
+        - name: Assert the rejection fired with the configuration error
+          ansible.builtin.assert:
+            that:
+              - "'review_lens_models must be a list of model id strings' in (ansible_failed_result.msg | default(''))"
+            fail_msg: >-
+              Scalar review_lens_models was not rejected loudly:
+              {{ ansible_failed_result.msg | default('no failure at all') }}
+            success_msg: "PASSED: scalar string rejected before any dispatch."
+
+    - name: Mapping must be rejected (it would loop over its keys)
+      block:
+        - ansible.builtin.include_role:
+            name: review
+            tasks_from: lenses
+            public: true
+          vars:
+            review_lens_models: { model: "grok-4.7" }
+      rescue:
+        - name: Assert the rejection fired with the configuration error
+          ansible.builtin.assert:
+            that:
+              - "'review_lens_models must be a list of model id strings' in (ansible_failed_result.msg | default(''))"
+            fail_msg: >-
+              Mapping review_lens_models was not rejected loudly:
+              {{ ansible_failed_result.msg | default('no failure at all') }}
+            success_msg: "PASSED: mapping rejected before any dispatch."
+
+    - name: List containing a non-string entry must be rejected
+      block:
+        - ansible.builtin.include_role:
+            name: review
+            tasks_from: lenses
+            public: true
+          vars:
+            review_lens_models:
+              - "grok-4.7"
+              - { model: "gpt-6-luna" }
+      rescue:
+        - name: Assert the rejection fired with the configuration error
+          ansible.builtin.assert:
+            that:
+              - "'review_lens_models must be a list of model id strings' in (ansible_failed_result.msg | default(''))"
+            fail_msg: >-
+              Non-string list entry was not rejected loudly:
+              {{ ansible_failed_result.msg | default('no failure at all') }}
+            success_msg: "PASSED: non-string list entry rejected before any dispatch."
+
+    - name: Clean up the fixture output directory
+      ansible.builtin.file:
+        path: "{{ fixture_output.path }}"
+        state: absent

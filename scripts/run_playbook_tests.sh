@@ -54,6 +54,7 @@ PLAYBOOKS=(
   "tests/test_merge_findings_string_encoding.yml"
   "tests/test_merge_self_refuted_filter.yml"
   "tests/test_multi_model_lens_dispatch.yml"
+  "tests/test_multi_model_validation.yml"
   "tests/test_neutralization_check.yml"
   "tests/test_partial_clone_offline.yml"
   "tests/test_persist_sandbox_artifact.yml"

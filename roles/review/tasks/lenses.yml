@@ -140,12 +140,14 @@
   ansible.builtin.assert:
     that:
       - agent_family == 'openai'
-      # A scalar here (e.g. `review_lens_models: grok-4.7` instead of a
-      # list) would otherwise loop over the string's characters, and a
-      # mapping would loop over its KEYS -- either way dispatching
-      # nonsense as model ids against the live provider. Reject both up
-      # front; per-entry endpoints ({model, base_url, ...}) are a
+      # A scalar string would loop over its characters, and a mapping
+      # over its KEYS -- either way dispatching nonsense as model ids
+      # against the live provider. reject('string') below only works on
+      # a real list, so the scalar/mapping exclusions must come first.
+      # Per-entry endpoint mappings ({model, base_url, ...}) are a
       # planned follow-up and will change this check deliberately.
+      - review_lens_models is sequence
+      - review_lens_models is not string
       - review_lens_models is not mapping
       - review_lens_models | reject('string') | list | length == 0
     fail_msg: >-

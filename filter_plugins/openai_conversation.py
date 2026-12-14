@@ -174,20 +174,23 @@ def openai_tool_calls_with_input(tool_calls: list) -> list:
 
 
 def openai_is_xai_endpoint(base_url: str) -> bool:
-    """True only when the URL's actual host is exactly api.x.ai.
+    """True only for an HTTPS URL whose actual host is exactly api.x.ai.
 
     Credential-boundary check for the multi-model lens dispatch: a
     prefix regex also matches attacker lookalikes
     (https://api.x.ai.attacker.example) and is fooled by userinfo
     (https://api.x.ai@evil.example, whose host is evil.example), so the
-    xAI key is only selected on the parsed hostname. urlsplit's
-    ``hostname`` lowercases and strips userinfo, port, and path.
+    xAI key is only selected on the parsed hostname -- and only over
+    HTTPS, so http://api.x.ai never sends the key in cleartext.
+    urlsplit's ``hostname`` lowercases and strips userinfo, port, and
+    path.
     """
     try:
-        host = urlsplit(str(base_url or "").strip()).hostname
+        parsed = urlsplit(str(base_url or "").strip())
     except ValueError:
         return False
-    return bool(host) and host.lower() == "api.x.ai"
+    host = parsed.hostname
+    return parsed.scheme.lower() == "https" and bool(host) and host.lower() == "api.x.ai"
 
 
 def openai_lens_reasoning_effort(model: str, configured: str = "") -> str:
