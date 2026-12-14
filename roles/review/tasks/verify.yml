@@ -87,6 +87,7 @@
       loop: "{{ verify_scoped_findings }}"
       loop_control:
         loop_var: verify_target_finding
+        index_var: verify_finding_position
         label: "{{ verify_target_finding.file }}:{{ verify_target_finding.line }} [{{ verify_target_finding.severity }}]"
 
     # Two separate views from here: deduped_findings (full, refuted

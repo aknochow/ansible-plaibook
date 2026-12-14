@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import re
 import stat
 import tempfile
 from urllib.parse import urlsplit, urlunsplit
@@ -113,6 +114,52 @@ def stage_for_task(name: str) -> str | None:
     return None
 
 
+_LENS_FAMILY = re.compile(r"dispatch lenses via provider-native module \(agent_family=([a-z_]{1,20})\)")
+_LENS_RETRY = re.compile(r"retry the (security|review) lens")
+_EXPLORE_TURN = re.compile(r"explore turn (\d{1,4})")
+_VERIFY_FINDING = re.compile(r"verify finding (\d{1,4}) of (\d{1,4})")
+_DETAIL_CHARS = re.compile(r"[^a-z0-9_ ./+(),-]")
+MAX_DETAIL = 80
+
+
+def detail_for_task(name: str) -> str | None:
+    """The step within a stage, from a task name the playbook templated.
+
+    Lenses: the provider (both lenses run together). Explore: the turn.
+    Verify: which finding of how many. None keeps the current detail.
+    """
+    haystack = " ".join((name or "").lower().split())
+    match = _LENS_FAMILY.search(haystack)
+    if match:
+        return f"security + review ({match.group(1)})"
+    match = _LENS_RETRY.search(haystack)
+    if match:
+        return f"retrying the {match.group(1)} lens"
+    match = _EXPLORE_TURN.search(haystack)
+    if match:
+        return f"turn {int(match.group(1))}"
+    match = _VERIFY_FINDING.search(haystack)
+    if match:
+        return f"finding {int(match.group(1))}/{int(match.group(2))}"
+    return None
+
+
+def effort_from_facts(facts: object) -> str | None:
+    """The effort review.yml records for this run, for the lenses detail."""
+    if not isinstance(facts, dict):
+        return None
+    effort = facts.get("review_run_effort")
+    # "high", or "lens high, tools none" for openai.
+    if isinstance(effort, str) and re.fullmatch(r"[a-z][a-z ,]{0,39}", effort.strip()):
+        return effort.strip()
+    return None
+
+
+def sanitize_detail(text: str) -> str:
+    """Lower-case, a small character set, bounded: no secrets or terminal controls reach the spinner."""
+    return _DETAIL_CHARS.sub("", (text or "").lower())[:MAX_DETAIL].strip()
+
+
 def sanitize_clone_url(url: str) -> str:
     """Drop userinfo, query, fragment, and terminal controls before the spinner."""
     text = sanitize_display_line(url or "").split(" ", 1)[0]
@@ -136,12 +183,16 @@ def sanitize_clone_url(url: str) -> str:
     return rendered[:MAX_CLONE_URL_DISPLAY]
 
 
-def format_stage_line(stage: str, *, clone_url: str | None = None) -> str:
-    """Human spinner line. Checkout includes the git URL when the playbook has it."""
+def format_stage_line(stage: str, *, clone_url: str | None = None, detail: str | None = None) -> str:
+    """Human spinner line: the stage, then the current step after ' · '.
+
+    Checkout includes the git URL when the playbook has it.
+    """
     url = sanitize_clone_url(clone_url or "")
     if stage == "checkout" and url:
         return f"{stage} ({url})"
-    return stage
+    step = sanitize_detail(detail or "")
+    return f"{stage} · {step}" if step else stage
 
 
 def clone_url_from_facts(facts: object) -> str | None:
