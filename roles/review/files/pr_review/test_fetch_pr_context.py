@@ -421,3 +421,15 @@ def test_gitea_merge_states():
     assert gitea_merge_state({"mergeable": False, "base": {"ref": "main"}})["state"] == "conflicts"
     assert gitea_merge_state({"mergeable": True})["state"] == "clean"
     assert gitea_merge_state({})["state"] == "unknown"
+
+
+def test_new_gitlab_blocking_statuses_and_unmapped_warning(capsys):
+    from fetch_pr_context import gitlab_merge_state
+
+    for status in ("merge_request_blocked", "status_checks_must_pass", "locked_paths"):
+        assert gitlab_merge_state({"detailed_merge_status": status})["state"] == "blocked"
+    assert capsys.readouterr().err == ""
+    assert gitlab_merge_state({"detailed_merge_status": "checking"})["state"] == "unknown"
+    assert capsys.readouterr().err == ""
+    assert gitlab_merge_state({"detailed_merge_status": "brand_new_status"})["state"] == "unknown"
+    assert "brand_new_status" in capsys.readouterr().err

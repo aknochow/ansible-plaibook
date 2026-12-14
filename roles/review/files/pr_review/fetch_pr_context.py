@@ -162,7 +162,7 @@ def get_gitea_token() -> str | None:
 
 
 # ---------------------------------------------------------------------------
-# GitLab
+# Merge state
 # ---------------------------------------------------------------------------
 
 # Merge state is informational: plai prints it next to the verdict and never
@@ -191,7 +191,26 @@ _GITLAB_MERGE_STATES = {
     "jira_association_missing": "blocked",
     "external_status_checks": "blocked",
     "requested_changes": "blocked",
+    "merge_request_blocked": "blocked",
+    "commits_status": "blocked",
+    "status_checks_must_pass": "blocked",
+    "security_policy_violations": "blocked",
+    "locked_paths": "blocked",
+    "locked_lfs_files": "blocked",
+    "title_regex": "blocked",
+    "merge_time": "blocked",
 }
+# Values that mean the forge has not finished computing the state yet.
+_STILL_COMPUTING = frozenset({"", "unknown", "checking", "unchecked", "preparing", "approvals_syncing"})
+
+
+def _mapped(table: dict[str, str], raw: str, forge: str) -> str:
+    """Look up a forge status. An unmapped one is reported, not silently dropped."""
+    if raw in table:
+        return table[raw]
+    if raw not in _STILL_COMPUTING:
+        print(f"warning: unmapped {forge} merge status {raw!r}; reported as unknown", file=sys.stderr)
+    return "unknown"
 
 
 def merge_state(state: str, behind_by: object, base: str) -> dict:
@@ -204,7 +223,7 @@ def merge_state(state: str, behind_by: object, base: str) -> dict:
 
 def github_merge_state(pr: dict, base_url: str, headers: dict[str, str]) -> dict:
     base = (pr.get("base") or {}).get("ref") or ""
-    state = _GITHUB_MERGE_STATES.get(str(pr.get("mergeable_state") or "").lower(), "unknown")
+    state = _mapped(_GITHUB_MERGE_STATES, str(pr.get("mergeable_state") or "").lower(), "GitHub")
     if pr.get("mergeable") is False and state == "unknown":
         state = "conflicts"
     behind_by = None
@@ -222,7 +241,7 @@ def github_merge_state(pr: dict, base_url: str, headers: dict[str, str]) -> dict
 
 def gitlab_merge_state(mr: dict) -> dict:
     detailed = str(mr.get("detailed_merge_status") or "").lower()
-    state = _GITLAB_MERGE_STATES.get(detailed, "unknown")
+    state = _mapped(_GITLAB_MERGE_STATES, detailed, "GitLab")
     if mr.get("has_conflicts") is True:
         state = "conflicts"
     elif not detailed and mr.get("merge_status") == "can_be_merged":
@@ -235,6 +254,10 @@ def gitea_merge_state(pr: dict) -> dict:
     state = "clean" if mergeable is True else "conflicts" if mergeable is False else "unknown"
     return merge_state(state, None, (pr.get("base") or {}).get("ref") or "")
 
+
+# ---------------------------------------------------------------------------
+# GitLab
+# ---------------------------------------------------------------------------
 
 def fetch_gitlab(hostname: str, project: str, mr_iid: int) -> dict:
     token = get_gitlab_token(hostname)

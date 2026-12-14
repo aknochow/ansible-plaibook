@@ -343,8 +343,11 @@ def _guardian_block_line(document: dict[str, Any], target: dict[str, Any]) -> st
 def _merge_state_line(target: dict[str, Any]) -> str | None:
     """Where a PR stands against its base. Informational; the verdict does not use it.
 
-    Clean and unknown print nothing: the line is there to catch the PR a
-    human would otherwise have to check in the forge's merge box.
+    Clean, unknown and unstable print nothing unless the head is behind:
+    the line is there to catch the PR a human would otherwise have to
+    check in the forge's merge box. A behind count is shown whatever the
+    state, because GitHub often has not computed the state yet when the
+    count is already known.
     """
     state = target.get("merge_state")
     if not isinstance(state, dict):
@@ -358,9 +361,13 @@ def _merge_state_line(target: dict[str, Any]) -> str | None:
     if kind == "conflicts":
         text = f"conflicts with {base}" + (f", {behind_text}" if behind_text else "")
         return f"  merge: {text}. Rebase or merge {base} before merging."
-    if kind == "behind" or (behind_text and kind in ("clean", "blocked", "unstable")):
+    if kind == "behind" or behind_text:
         text = behind_text or f"behind {base}"
-        extra = {"blocked": "; also blocked by branch rules", "unstable": "; some checks are not passing"}.get(kind, "")
+        extra = {
+            "blocked": "; also blocked by branch rules",
+            "unstable": "; some checks are not passing",
+            "draft": "; draft pull request",
+        }.get(kind, "")
         return f"  merge: {text}{extra}. This review read the head as it is, not merged with {base}."
     if kind == "blocked":
         return f"  merge: blocked into {base} (required reviews, checks, or branch rules)."

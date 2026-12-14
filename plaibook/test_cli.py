@@ -1070,6 +1070,9 @@ def _pretty_with_merge_state(state):
         ({"state": "blocked", "behind_by": 4, "base": "main"}, "4 commits behind main; also blocked by branch rules"),
         ({"state": "blocked", "behind_by": 0, "base": "main"}, "merge: blocked into main"),
         ({"state": "draft", "behind_by": None, "base": "main"}, "merge: draft pull request."),
+        ({"state": "draft", "behind_by": 2, "base": "main"}, "merge: 2 commits behind main; draft pull request."),
+        ({"state": "unknown", "behind_by": 3, "base": "main"}, "merge: 3 commits behind main. This review"),
+        ({"state": "unstable", "behind_by": 2, "base": "main"}, "2 commits behind main; some checks are not passing"),
     ],
 )
 def test_pretty_shows_where_a_pr_stands_against_its_base(state, expected):
@@ -1083,6 +1086,7 @@ def test_pretty_shows_where_a_pr_stands_against_its_base(state, expected):
     [
         {"state": "clean", "behind_by": 0, "base": "main"},
         {"state": "unknown", "behind_by": None, "base": "main"},
+        {"state": "unstable", "behind_by": 0, "base": "main"},
         {},
         None,
     ],
