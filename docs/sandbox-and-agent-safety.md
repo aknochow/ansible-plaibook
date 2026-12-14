@@ -133,6 +133,35 @@ controller modules use the re-exec'd interpreter. `plai` does not pass
 `ansible_python_interpreter` as extra-vars: extra-vars win over `add_host`,
 and a controller venv path does not exist in the guest.
 
+## `claude_cli` tools run on the controller
+
+`agent_family: claude_cli` is the exception to the pattern above, where
+model calls stay on the controller and tool work runs in the guest. Its
+explore and verify agents use Claude Code's own Read, Grep and Glob
+inside the Agent SDK, so those reads and searches run on the controller,
+in the checkout under review, and never in the sandbox. What bounds them
+instead:
+
+- The checkout under review is the working directory. plaibook passes
+  no `allowed_tools` and no `permission_mode`, so no read is
+  pre-approved, and Claude Code's default permissions refuse a read
+  outside the working directory, including through `../` paths and
+  symlinks that point out of it. `scripts/test_claude_cli_session_scope.py`
+  fails if a call adds either argument.
+- The tools are read-only: Read, Grep and Glob. The lenses and the
+  continuity audit get no tools.
+- Every call sets `ENABLE_CLAUDEAI_MCP_SERVERS=false`, so the login's
+  claude.ai connectors are not offered to a session that reads untrusted
+  diff content.
+- `review_claude_cli_setting_sources` defaults to `[]`, so no `CLAUDE.md`,
+  hooks or skills load, from the reviewed repository or from your own
+  config. Overriding it with `-e` loads them again, including the
+  reviewed repository's own.
+
+Briefing still runs in the sandbox for pull-request and branch reviews.
+Use an API provider when explore and verify must also stay in the
+sandbox.
+
 ## OpenShell network policy vs provider APIs
 
 Default `review.yml` does **not** send OpenAI / Anthropic / Gemini / xAI
