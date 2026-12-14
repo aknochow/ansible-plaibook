@@ -1004,6 +1004,18 @@ def _cmd_review_ee(args: argparse.Namespace, root: Path, run_id: str, extras: di
         candidate = _host_path_var(legacy_setting, paths.legacy_reviews_dir())
         if candidate.is_dir() and not candidate.is_symlink() and candidate.resolve() != reviews_root:
             legacy_reviews = candidate.resolve()
+    if legacy_setting is not None and not legacy_opted_out and legacy_reviews is None:
+        # The default ~/reviews being absent is normal; a path you named is not.
+        named = _host_path_var(legacy_setting, paths.legacy_reviews_dir())
+        if reviews_root != default_reviews.resolve():
+            reason = "review_output_base is not the default"
+        elif named.is_symlink():
+            reason = "it is a symlink"
+        elif not named.is_dir():
+            reason = "it is not a directory"
+        else:
+            reason = "it is the reports directory itself"
+        print(f"review_legacy_output_base {named} is not mounted: {reason}.", file=sys.stderr)
     ledger_dir = _host_path_var(
         extras.get("review_run_ledger_dir")
         or operator_vars.get("review_run_ledger_dir")

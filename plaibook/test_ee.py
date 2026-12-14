@@ -508,6 +508,18 @@ def test_a_named_legacy_directory_is_the_one_mounted(ee_host, monkeypatch, tmp_p
     assert f"--co=--volume={other.resolve()}:{other.resolve()}:ro" in seen["command"]
 
 
+def test_a_named_legacy_directory_that_is_missing_is_reported(ee_host, monkeypatch, tmp_path, capsys):
+    missing = tmp_path / "no-such-reviews"
+    seen = _run_ee_review(ee_host, monkeypatch, "-e", f"review_legacy_output_base={missing}")
+    assert not any(str(missing) + ":" in part for part in seen["command"])
+    assert f"review_legacy_output_base {missing} is not mounted: it is not a directory" in capsys.readouterr().err
+
+
+def test_a_missing_default_legacy_directory_is_quiet(ee_host, monkeypatch, capsys):
+    _run_ee_review(ee_host, monkeypatch)
+    assert "review_legacy_output_base" not in capsys.readouterr().err
+
+
 def test_ledger_lines_are_published_to_the_data_directory(ee_host, monkeypatch):
     seen = _run_ee_review(ee_host, monkeypatch)
     host = seen["extras"]["review_run_ledger_host"]
