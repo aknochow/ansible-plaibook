@@ -11,8 +11,11 @@ name: plai
 # workflow_dispatch runs only when the selected ref is the default
 # branch. issue_comment already runs from the default branch.
 # Re-run with a pull-request comment that starts with /plai-review.
-# A newer push or comment for the same pull request cancels the
-# in-flight run.
+# A newer push, or a /plai-review comment that would run, for the same
+# pull request cancels the in-flight run. Every issue_comment starts a
+# run, and concurrency applies before the job's if, so any other comment
+# gets a group of its own: a reply on the pull request cannot cancel a
+# review in progress.
 # This file calls the reusable workflow at an immutable commit, not a
 # same-repository path. The called workflow checks out a fixed commit of
 # this repository, never the pull request head. This caller does not
@@ -51,7 +54,21 @@ on:
 permissions: {}
 
 concurrency:
-  group: plaibook-review-${{ github.event.pull_request.number || github.event.issue.number || github.event.inputs.pr_number || github.run_id }}
+  group: >-
+    plaibook-review-${{
+    (
+      github.event_name == 'issue_comment'
+      && !(
+        github.event.issue.pull_request
+        && github.event.comment.user.type != 'Bot'
+        && !endsWith(github.event.comment.user.login, '[bot]')
+        && startsWith(github.event.comment.body, '/plai-review')
+        && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+      )
+    )
+    && format('ignored-comment-{0}', github.run_id)
+    || github.event.pull_request.number || github.event.issue.number || github.event.inputs.pr_number || github.run_id
+    }}
   cancel-in-progress: true
 
 jobs:
@@ -82,7 +99,7 @@ jobs:
       contents: read
       pull-requests: read
       checks: read
-    uses: aknochow/ansible-plaibook/.github/workflows/plai-review-run.yml@0ec61fb85b0ed4c009ebcf380bff481f2db27494
+    uses: aknochow/ansible-plaibook/.github/workflows/plai-review-run.yml@f5aec6fea69ee57d6348e626819fcce1f83fb910
     # Every trigger but workflow_dispatch keeps the sandbox, in the called
     # workflow, whatever this resolves to.
     with:
