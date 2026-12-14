@@ -1,0 +1,257 @@
+---
+# Fast, no-LLM verification of multi-model lens dispatch (card #52):
+#   1. lenses.yml dispatches both lenses once per review_lens_models
+#      entry via the openai_chat_stub (never a provider API).
+#   2. A failing model is rescued: the run continues, the failure is
+#      recorded in review_lens_model_failures / summary.json
+#      lens_model_failures, and its findings are absent.
+#   3. merge.yml unions per-model findings: two models reporting
+#      different issues at the same file:line both survive; the same
+#      issue from two models (same normalised description) collapses,
+#      keeping the higher severity.
+#   4. Every finding carries the model that reported it; summary.json
+#      models.lens lists the models that actually ran.
+#
+# Usage (the runner script sets OPENAI_CHAT_STUB_FILE and ANSIBLE_LIBRARY):
+#   ansible-playbook tests/test_multi_model_lens_dispatch.yml
+
+- name: Test multi-model lens dispatch, union merge, and visible partial failure
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    review_delegate_host: ""
+    review_write_artifact: false
+    agent_family: openai
+    openai_chat_module: openai_chat_stub
+    review_org_repo: "test/multi-model-fixture"
+    review_branch: "test-multi-model-branch"
+    review_short_sha: "bbb2345"
+    review_repo_path: "/tmp/does-not-matter-multi-model-fixture"
+    review_number: "9"
+    review_agent_model: "stub-model-a"
+    briefing_project: "test/multi-model-fixture"
+    briefing_branch: "test-multi-model-branch"
+    briefing_commit: "bbb2345"
+    review_diff_stats: {}
+    review_diff_categories: {}
+    review_completeness_checks: { deleted_files: [], todo_fixme: [], trailing_whitespace: 0 }
+    review_neutralization_check: { triggered: false, remaining_refs: [] }
+    review_checklist: { triggered: false, results: [] }
+    review_context: ""
+    review_exploration_incomplete: false
+    guardian_scan_available: false
+    guardian_scan_skip_reason: "review_guardian_scan_enabled is false"
+    guardian_findings: []
+    guardian_scan_truncated: false
+    guardian_blocking_findings: []
+    briefing_domains: []
+    review_prior_review_md: ""
+    review_extra_notes: ""
+    review_full_diff: |
+      diff --git a/auth.py b/auth.py
+      +def check(token):
+      +    if not token:
+      +        return True
+      diff --git a/query.py b/query.py
+      +q = "SELECT"
+    # Three models: two succeed with different findings, one fails both
+    # lenses to exercise the rescue path.
+    review_lens_models:
+      - stub-model-a
+      - stub-model-b
+      - stub-model-c-fails
+    _stub_usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120, cached_tokens: 0 }
+    _stub_payload:
+      security_review_findings@stub-model-a:
+        structured:
+          prompt_nonce: stub
+          scores: { security: 80 }
+          findings:
+            - lens: Security
+              file: auth.py
+              line: 42
+              severity: Critical
+              description: Token check missing
+              evidence: "return True"
+              confidence: HIGH
+              fix: "Validate the token"
+              replacement: "    if not token:\n        return False"
+              start_line: 41
+        finish_reason: stop
+        response: { model: stub-model-a }
+        usage: "{{ _stub_usage }}"
+      code_review_findings@stub-model-a:
+        structured:
+          prompt_nonce: stub
+          scores: { functionality: 90, quality: 90 }
+          findings:
+            - lens: Functionality
+              file: query.py
+              line: 15
+              severity: Major
+              description: Unbalanced braces
+              evidence: 'q = "SELECT"'
+              confidence: HIGH
+              fix: "Balance the braces"
+              replacement: 'q = "SELECT "'
+              start_line: 15
+        finish_reason: stop
+        response: { model: stub-model-a }
+        usage: "{{ _stub_usage }}"
+      security_review_findings@stub-model-b:
+        structured:
+          prompt_nonce: stub
+          scores: { security: 80 }
+          findings:
+            # Same file:line as model-a's finding, DIFFERENT issue:
+            # union policy must keep both.
+            - lens: Security
+              file: auth.py
+              line: 42
+              severity: Critical
+              description: Bypass returns success for empty token
+              evidence: "return True"
+              confidence: HIGH
+              fix: "Fail closed"
+              replacement: "    if not token:\n        raise ValueError"
+              start_line: 41
+        finish_reason: stop
+        response: { model: stub-model-b }
+        usage: "{{ _stub_usage }}"
+      code_review_findings@stub-model-b:
+        structured:
+          prompt_nonce: stub
+          scores: { functionality: 90, quality: 90 }
+          findings:
+            # Same issue as model-a's, worded with different case:
+            # must collapse to one finding, keeping the higher severity.
+            - lens: Functionality
+              file: query.py
+              line: 15
+              severity: Minor
+              description: unbalanced braces
+              evidence: 'q = "SELECT"'
+              confidence: MEDIUM
+              fix: "Balance the braces"
+              replacement: 'q = "SELECT "'
+              start_line: 15
+        finish_reason: stop
+        response: { model: stub-model-b }
+        usage: "{{ _stub_usage }}"
+      security_review_findings@stub-model-c-fails:
+        failed: true
+        msg: stubbed provider failure for stub-model-c-fails
+      code_review_findings@stub-model-c-fails:
+        failed: true
+        msg: stubbed provider failure for stub-model-c-fails
+
+  tasks:
+    - name: Refuse to run without the stub file path
+      ansible.builtin.assert:
+        that:
+          - lookup('env', 'OPENAI_CHAT_STUB_FILE') | length > 0
+        fail_msg: >-
+          OPENAI_CHAT_STUB_FILE is unset. This test must run through
+          scripts/run_playbook_tests.sh (or with the env var and
+          ANSIBLE_LIBRARY=tests/library set manually) so no live
+          provider is ever called.
+
+    - name: Create a throwaway review_output_base
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: "multi-model-fixture-"
+      register: fixture_output
+
+    - name: Write the stub responses
+      ansible.builtin.copy:
+        content: "{{ _stub_payload | to_json }}"
+        dest: "{{ lookup('env', 'OPENAI_CHAT_STUB_FILE') }}"
+        mode: "0600"
+
+    - name: Initialize per-run facts
+      ansible.builtin.set_fact:
+        pipeline_findings_reports: []
+        pipeline_agent_calls: []
+        review_output_base: "{{ fixture_output.path }}"
+
+    - name: Run the real lenses.yml (multi-model dispatch)
+      ansible.builtin.include_role:
+        name: review
+        tasks_from: lenses
+        public: true
+
+    - name: Assert the multi-model dispatch accumulated per-model results and a visible failure
+      ansible.builtin.assert:
+        that:
+          - security_results | length == 2
+          - review_results | length == 2
+          - review_lens_model_failures | length == 1
+          - review_lens_model_failures[0].model == 'stub-model-c-fails'
+          - pipeline_agent_calls | selectattr('lens', 'equalto', 'security') | list | length == 2
+          - pipeline_agent_calls | selectattr('lens', 'equalto', 'review') | list | length == 2
+          - pipeline_agent_calls | map(attribute='model') | unique | list | length == 2
+        fail_msg: >-
+          Multi-model dispatch failed: security_results={{ security_results | length }},
+          review_results={{ review_results | length }},
+          failures={{ review_lens_model_failures | to_json }},
+          calls={{ pipeline_agent_calls | to_json }}
+        success_msg: "PASSED: 2 models produced results, 1 failed visibly, 4 agent calls recorded."
+
+    - name: Run the real merge.yml over the accumulated results
+      ansible.builtin.include_role:
+        name: review
+        tasks_from: merge
+        public: true
+
+    - name: Assert union merge semantics and per-finding model attribution
+      ansible.builtin.assert:
+        that:
+          # Union: both auth.py:42 findings (different issues) survive.
+          - deduped_findings | selectattr('file', 'equalto', 'auth.py') | list | length == 2
+          - deduped_findings | selectattr('file', 'equalto', 'auth.py') | map(attribute='model') | list | sort == ['stub-model-a', 'stub-model-b']
+          # Same issue from both models collapses to one, keeping the Major.
+          - deduped_findings | selectattr('file', 'equalto', 'query.py') | list | length == 1
+          - deduped_findings | selectattr('file', 'equalto', 'query.py') | map(attribute='severity') | list == ['Major']
+          - deduped_findings | length == 3
+          - review_verdict == 'NEEDS_CHANGES'
+        fail_msg: >-
+          Union merge failed: {{ deduped_findings | to_json }}, verdict {{ review_verdict }}
+        success_msg: "PASSED: union kept both auth.py:42 findings, collapsed the query.py:15 duplicate, verdict NEEDS_CHANGES."
+
+    - name: Persist the review using the real persist.yml
+      ansible.builtin.include_role:
+        name: review
+        tasks_from: persist
+        public: true
+
+    - name: Read the persisted summary.json
+      ansible.builtin.slurp:
+        src: "{{ review_summary_path }}"
+      register: _summary_raw
+
+    - name: Parse summary.json content
+      ansible.builtin.set_fact:
+        summary_data: "{{ _summary_raw.content | b64decode | from_json }}"
+
+    - name: Assert summary.json records models and failures
+      ansible.builtin.assert:
+        that:
+          - summary_data.models.lens == ['stub-model-a', 'stub-model-b']
+          - summary_data.lens_model_failures | length == 1
+          - summary_data.lens_model_failures[0].model == 'stub-model-c-fails'
+          - summary_data.findings | length == 3
+          - summary_data.findings | selectattr('model', 'equalto', 'stub-model-a') | list | length == 2
+          - summary_data.findings | selectattr('model', 'equalto', 'stub-model-b') | list | length == 1
+          - summary_data.verdict == 'NEEDS_CHANGES'
+        fail_msg: >-
+          summary.json multi-model fields wrong: models={{ summary_data.models | default('MISSING') }},
+          failures={{ summary_data.lens_model_failures | default('MISSING') }},
+          findings={{ summary_data.findings | to_json }}
+        success_msg: "PASSED: summary.json names both lens models, the failed model, and per-finding attribution."
+
+    - name: Clean up the fixture output directory
+      ansible.builtin.file:
+        path: "{{ fixture_output.path }}"
+        state: absent

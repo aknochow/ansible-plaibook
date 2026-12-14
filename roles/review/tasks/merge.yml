@@ -19,19 +19,40 @@
 # model-agnostic: this checks the runtime type, never the model name,
 # since the underlying quirk isn't guaranteed to be limited to one
 # model.
-- name: Coerce the Security agent's findings to a real list, tolerating a JSON-encoded string
-  coerce_findings_encoding:
-    value: "{{ security_result.structured.findings | default([]) }}"
-    label: "Security lens"
-    model: "{{ security_result.resolved_model | default('') }}"
-  register: security_findings_coerce_result
+# One entry per lens dispatch: a single model's run wraps its
+# security_result/review_result in a one-entry list (byte-identical to
+# the pre-multi-model shape); the multi-model dispatch
+# (review_lens_models) accumulates one entry per model. Normalizing
+# here lets the coercion loop below treat both modes the same way.
+# security_results/review_results are undefined unless lenses.yml set
+# them this iteration (they are reset per target there), so the
+# fallback reads the single-dispatch facts the way merge.yml always
+# has -- including for standalone merge.yml callers (the offline
+# fixtures) that only define security_result/review_result.
+- name: Normalize the lens results into lists
+  ansible.builtin.set_fact:
+    _security_lens_results: "{{ security_results if (review_multi_model_dispatch | bool) else [security_result] }}"
+    _review_lens_results: "{{ review_results if (review_multi_model_dispatch | bool) else [review_result] }}"
 
-- name: Coerce the Review agent's findings to a real list, tolerating a JSON-encoded string
+- name: Coerce each Security lens result's findings to a real list, tolerating a JSON-encoded string
   coerce_findings_encoding:
-    value: "{{ review_result.structured.findings | default([]) }}"
-    label: "Review lens"
-    model: "{{ review_result.resolved_model | default('') }}"
-  register: review_findings_coerce_result
+    value: "{{ item.structured.findings | default([]) }}"
+    label: "Security lens ({{ item.resolved_model | default('model unknown') }})"
+    model: "{{ item.resolved_model | default('') }}"
+  loop: "{{ _security_lens_results }}"
+  loop_control:
+    label: "{{ item.resolved_model | default('model unknown') }}"
+  register: security_findings_coerce_results
+
+- name: Coerce each Review lens result's findings to a real list, tolerating a JSON-encoded string
+  coerce_findings_encoding:
+    value: "{{ item.structured.findings | default([]) }}"
+    label: "Review lens ({{ item.resolved_model | default('model unknown') }})"
+    model: "{{ item.resolved_model | default('') }}"
+  loop: "{{ _review_lens_results }}"
+  loop_control:
+    label: "{{ item.resolved_model | default('model unknown') }}"
+  register: review_findings_coerce_results
 
 # The coerce tasks above stamp each finding with the runtime-resolved
 # model of the lens that produced it (per-finding `model` field). It
@@ -39,9 +60,11 @@
 # summary.json, so consumers can attribute each finding to the model
 # that reported it; under a multi-model lens dispatch (review_lens_models)
 # this is the record of which model found what.
-- name: Combine findings from both agents
+- name: Combine findings from all lens results
   ansible.builtin.set_fact:
-    combined_findings: "{{ security_findings_coerce_result.findings + review_findings_coerce_result.findings }}"
+    combined_findings: >-
+      {{ security_findings_coerce_results.results | map(attribute='findings') | list | flatten
+         + review_findings_coerce_results.results | map(attribute='findings') | list | flatten }}
 
 # A lens agent's finding can echo evidence text verbatim out of the
 # injected "## Prior review" section instead of re-deriving it from
@@ -137,10 +160,25 @@
 # case-insensitive by default, so dedup_key/evidence_dedup_key
 # matching lowercases before comparing, replicated here for identical
 # behavior.
+# MULTI-MODEL MERGE POLICY: UNION + VERIFY. Deliberately NOT a
+# consensus/majority gate. On the measurement that motivated
+# review_lens_models, four models reviewed the same CI
+# pipeline and the central finding was reported by exactly ONE of
+# them, while another model certified the affected control as clean.
+# A majority vote would have discarded the true finding 3-to-1. Every
+# lens finding survives dedup (union); the existing verify stage
+# re-checks every Critical/Major exactly as it does today. Do not
+# "simplify" this into a vote -- a finding reported by a minority of
+# models is the exact signal this feature exists to surface.
 - name: Deduplicate findings (exact file:line, then file + collapsed evidence text)
   dedupe_findings:
     findings: "{{ combined_findings }}"
     severity_points: "{{ severity_points }}"
+    # title_in_key only under multi-model dispatch: two models
+    # reporting different issues at the same file:line must both
+    # survive. Unset-var runs keep the plain file:line key, so
+    # single-model dedup behavior is byte-identical.
+    title_in_key: "{{ review_multi_model_dispatch | bool }}"
   register: dedupe_result
 
 - name: Store the deduplicated findings

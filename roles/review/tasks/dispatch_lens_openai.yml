@@ -5,6 +5,19 @@
 # pretending that OpenAI's tool-call response is an Anthropic tool block. The
 # result is normalized here to the same shape consumed by lenses.yml.
 
+- name: "OpenAI: resolve the lens module name"
+  ansible.builtin.set_fact:
+    _openai_lens_module: "{{ openai_chat_module | default('aknochow.openai.chat') }}"
+
+- name: "OpenAI: reject a lens module outside the allowlist"
+  ansible.builtin.assert:
+    that:
+      - _openai_lens_module in ['aknochow.openai.chat', 'openai_chat_stub']
+    fail_msg: >-
+      openai_chat_module '{{ _openai_lens_module }}' is not allowed.
+      The lenses will only load aknochow.openai.chat or the offline test stub.
+    success_msg: "OpenAI lens module is allowlisted."
+
 # The dispatches and the wait run in one block, so its always section
 # removes the jobs' ~/.ansible_async files (prompts, diff and findings)
 # after a success or a failure; see remove_async_lens_jobs.yml. The job
@@ -30,7 +43,8 @@
           ] + security_system_prompt.split('\n') }}"
 
     - name: "OpenAI: dispatch the Security agent"
-      aknochow.openai.chat:
+      action:
+        module: "{{ _openai_lens_module }}"
         base_url: "{{ openai_base_url }}"
         api_key: "{{ openai_api_key | default(omit, true) }}"
         model: "{{ review_openai_model }}"
@@ -66,7 +80,8 @@
           ] + review_system_prompt.split('\n') }}"
 
     - name: "OpenAI: dispatch the Review agent"
-      aknochow.openai.chat:
+      action:
+        module: "{{ _openai_lens_module }}"
         base_url: "{{ openai_base_url }}"
         api_key: "{{ openai_api_key | default(omit, true) }}"
         model: "{{ review_openai_model }}"

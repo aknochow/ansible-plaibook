@@ -1,0 +1,82 @@
+---
+# One iteration of the multi-model lens dispatch loop (lenses.yml):
+# dispatch BOTH lenses for _multi_model_item via the normal
+# provider-native dispatch file, then accumulate the normalized
+# results. Included once per entry of review_lens_models, sequentially.
+#
+# Per-model base_url/api_key resolution mirrors the review_openai_model
+# default chain in defaults/main.yml, but keyed on _multi_model_item
+# instead -- that is what lets one list mix xAI grok models and hosted
+# OpenAI models. An explicit OPENAI_BASE_URL/ANSIBLE_OPENAI_BASE_URL
+# override still wins for every entry, same as the single-model path.
+#
+# A failure inside this model's dispatch is rescued here, recorded in
+# review_lens_model_failures, and the loop continues with the remaining
+# models: partial failure must be visible, never a silent slide into
+# "fewer models than you asked for". Only an ALL-models failure fails
+# the run (asserted back in lenses.yml).
+
+- name: "Multi-model: dispatch both lenses for {{ _multi_model_item }}"
+  block:
+    - name: "Multi-model: run the OpenAI lens dispatch for {{ _multi_model_item }}"
+      ansible.builtin.include_tasks: dispatch_lens_openai.yml
+      vars:
+        review_openai_model: "{{ _multi_model_item }}"
+        openai_base_url: >-
+          {{ lookup('ansible.builtin.env', 'OPENAI_BASE_URL')
+             | default(lookup('ansible.builtin.env', 'ANSIBLE_OPENAI_BASE_URL'), true)
+             | default('https://api.x.ai/v1' if (_multi_model_item is match('(?i)^grok')) else 'https://api.openai.com/v1', true) }}
+        openai_api_key: >-
+          {{ (
+               lookup('ansible.builtin.env', 'XAI_API_KEY')
+               | default(lookup('ansible.builtin.env', 'GROK_API_KEY'), true)
+             ) if (
+               (_multi_model_item is match('(?i)^grok'))
+               and (
+                 (lookup('ansible.builtin.env', 'XAI_API_KEY') | length > 0)
+                 or (lookup('ansible.builtin.env', 'GROK_API_KEY') | length > 0)
+               )
+             ) else (
+               lookup('ansible.builtin.env', 'OPENAI_API_KEY')
+               | default(lookup('ansible.builtin.env', 'ANSIBLE_OPENAI_API_KEY'), true)
+               | default(lookup('ansible.builtin.env', 'XAI_API_KEY'), true)
+               | default(lookup('ansible.builtin.env', 'GROK_API_KEY'), true)
+             ) | default(omit, true) }}
+
+    - name: "Multi-model: accumulate {{ _multi_model_item }}'s normalized lens results"
+      ansible.builtin.set_fact:
+        security_results: "{{ security_results + [security_result] }}"
+        review_results: "{{ review_results + [review_result] }}"
+        # Same entry shape lenses.yml's single-dispatch path records
+        # (target/lens/model/usage), so the pipeline-wide stats,
+        # per-stage model attribution, and cost estimate treat
+        # multi-model dispatch runs exactly like any other.
+        pipeline_agent_calls: >-
+          {{ pipeline_agent_calls + [
+               {'target': review_org_repo + '#' + review_number, 'lens': 'security',
+                'model': security_result.resolved_model, 'usage': security_result.usage_normalized,
+                'observed_cost_usd': security_result.observed_cost_usd | default(none)},
+               {'target': review_org_repo + '#' + review_number, 'lens': 'review',
+                'model': review_result.resolved_model, 'usage': review_result.usage_normalized,
+                'observed_cost_usd': review_result.observed_cost_usd | default(none)},
+             ] }}
+
+  rescue:
+    # xai_provider_error_message is the pipeline's generic provider-
+    # error sanitizer despite the name: it redacts API keys, gRPC debug
+    # strings, and echoed prompt lines before anything reaches a
+    # summary file or the job output.
+    - name: "Multi-model: record the failure for {{ _multi_model_item }} and continue"
+      ansible.builtin.set_fact:
+        review_lens_model_failures: >-
+          {{ review_lens_model_failures + [{
+               'model': _multi_model_item,
+               'error': (ansible_failed_result.msg | default('the lens dispatch failed with no message'))
+                        | xai_provider_error_message([security_system_prompt, review_system_prompt])
+             }] }}
+
+    - name: "Multi-model: make the {{ _multi_model_item }} failure visible now, not only in summary.json"
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: lens model {{ _multi_model_item }} failed; continuing with the
+          remaining model(s). This model's findings are ABSENT from this review.

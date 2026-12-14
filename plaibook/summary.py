@@ -89,6 +89,7 @@ def enrich_last_run(last_run: dict[str, Any], *, last_run_file: Path) -> dict[st
                 "date",
                 "guardian_scan",
                 "exploration_incomplete",
+                "lens_model_failures",
             ):
                 if key in summary and key not in entry:
                     entry[key] = summary[key]
@@ -98,6 +99,7 @@ def enrich_last_run(last_run: dict[str, Any], *, last_run_file: Path) -> dict[st
                     "findings",
                     "guardian_scan",
                     "exploration_incomplete",
+                    "lens_model_failures",
                 ):
                     entry[key] = summary[key]
             if "score" not in entry and "score_overall" in summary:
@@ -154,6 +156,16 @@ def format_pretty(document: dict[str, Any], *, full: bool = False) -> str:
         lines.append(header)
         if document.get("exploration_incomplete") or target.get("exploration_incomplete"):
             lines.append("  exploration incomplete (a search did not finish; that is not 'no matches')")
+
+        failures = target.get("lens_model_failures") or document.get("lens_model_failures")
+        if isinstance(failures, list) and failures:
+            # Partial multi-model dispatch: the run must never look like
+            # full coverage when a model errored and its findings are absent.
+            names = ", ".join(
+                sanitize_display_line(item.get("model") if isinstance(item, dict) else str(item))
+                for item in failures
+            )
+            lines.append(f"  lens model failures ({names}): findings from these model(s) are absent")
 
         guardian_line = _guardian_block_line(document, target)
         if guardian_line:

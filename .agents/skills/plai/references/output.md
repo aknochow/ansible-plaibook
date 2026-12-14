@@ -44,6 +44,7 @@ Each entry in `targets`:
 | `skip_reason` | Why a `SKIPPED` review did not run. |
 | `merge_state` | PR and MR reviews: `state` is `clean`, `behind`, `conflicts`, `blocked`, `unstable`, `draft` or `unknown`. `behind_by` is how many base commits the head lacks, or `null`. `base` is the target branch. Informational: it never changes the verdict. Tell the user when the state is not `clean` or `unknown`, and whenever `behind_by` is above 0. |
 | `exploration_incomplete` | `true`: a file search did not finish. Say so in your report. |
+| `lens_model_failures` | Models that errored during a multi-model lens run (`review_lens_models`). Their findings are absent. Say so in your report. |
 | `report` | The full findings.md text. |
 | `summary_run_scoped_path` | This run's `summary.json`. |
 | `findings_run_scoped_path` | This run's `findings.md`. |

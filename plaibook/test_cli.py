@@ -2878,6 +2878,26 @@ def test_provider_line_omits_models_when_no_calls_ran():
     assert "effort" not in text
 
 
+def test_format_pretty_names_lens_model_failures():
+    from plaibook.summary import format_pretty as render
+
+    text = render(
+        {
+            "verdict": "NEEDS_CHANGES",
+            "targets": [
+                {
+                    "target": "org/repo#1",
+                    "verdict": "NEEDS_CHANGES",
+                    "score": 90,
+                    "lens_model_failures": [{"model": "grok-4.7", "error": "boom"}],
+                    "findings": [],
+                }
+            ],
+        }
+    )
+    assert "lens model failures (grok-4.7): findings from these model(s) are absent" in text
+
+
 def test_format_pretty_omits_an_unknown_provider():
     from plaibook.summary import format_pretty as render
 

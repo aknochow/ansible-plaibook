@@ -126,15 +126,57 @@ def _dedupe_by_key(findings: list[dict], key_fn, severity_points: dict[str, floa
     return [best_by_key[key] for key in order]
 
 
-def dedupe_findings(findings: list[dict], severity_points: dict[str, float]) -> list[dict]:
-    """Two-pass dedup: exact file:line first, then file + collapsed evidence text."""
+def _normalize_title(text: object) -> str:
+    """Normalize a finding's identifying text for the multi-model dedup key.
+
+    Uses ``title`` when a finding carries one (explore-pass findings
+    may), else ``description`` (the lens schema's stable identifying
+    field -- findings have no separate title). Case-folded and
+    whitespace-collapsed so the same issue worded slightly differently
+    by two models still groups. Two models reporting genuinely
+    different issues at the same file:line get different keys and both
+    survive, which is the union policy. A missing description
+    normalizes to the same constant for every finding, so
+    description-less findings keep the plain file:line behavior within
+    the extended key.
+    """
+    return " ".join(str(text).casefold().split()) or "no-title"
+
+
+def dedupe_findings(
+    findings: list[dict],
+    severity_points: dict[str, float],
+    title_in_key: bool = False,
+) -> list[dict]:
+    """Two-pass dedup: exact file:line first, then file + collapsed evidence text.
+
+    With ``title_in_key`` (the multi-model lens dispatch,
+    review_lens_models), dedup is SINGLE-pass on
+    file:line:normalised-title: two models reporting genuinely different
+    issues at the same location must both survive (union policy), and
+    the evidence pass is skipped because two models quoting the same
+    code line while describing different issues is exactly the case
+    union must not collapse -- the pre-change evidence pass exists to
+    catch one model's self-duplicates within a single-model run, and
+    same-title findings still merge either way. Unset runs keep the
+    original two-pass behavior byte-for-byte.
+    """
     _validate_findings(findings, severity_points)
+
+    if title_in_key:
+        line_key_fn = lambda finding: (  # noqa: E731 - mirrors the two named passes below
+            f"{finding['file']}:{finding['line']}:{_normalize_title(finding.get('title') or finding.get('description'))}"
+        )
+    else:
+        line_key_fn = lambda finding: f"{finding['file']}:{finding['line']}"  # noqa: E731
 
     line_deduped = _dedupe_by_key(
         findings,
-        lambda finding: f"{finding['file']}:{finding['line']}",
+        line_key_fn,
         severity_points,
     )
+    if title_in_key:
+        return line_deduped
     evidence_deduped = _dedupe_by_key(
         line_deduped,
         lambda finding: f"{finding['file']}|{_collapse_whitespace(finding['evidence'])}",
@@ -147,7 +189,7 @@ class ActionModule(ActionBase):
     """Two-pass findings dedup -- real Python instead of a groupby/re-sort dance."""
 
     _requires_connection = False
-    _VALID_ARGS = frozenset(("findings", "severity_points"))
+    _VALID_ARGS = frozenset(("findings", "severity_points", "title_in_key"))
 
     def run(self, tmp=None, task_vars=None):
         if task_vars is None:
@@ -164,7 +206,9 @@ class ActionModule(ActionBase):
             return result
 
         try:
-            deduped = dedupe_findings(findings, severity_points)
+            deduped = dedupe_findings(
+                findings, severity_points, self._task.args.get("title_in_key", False)
+            )
         except InvalidFindingError as exc:
             result["failed"] = True
             result["msg"] = str(exc)

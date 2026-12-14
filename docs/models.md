@@ -62,6 +62,39 @@ Higher effort costs more and takes longer. It does not reliably find
 more: the same diff can produce different findings at different levels,
 so run it twice before you decide one level is better.
 
+### Multi-model lenses (`review_lens_models`)
+
+Set `review_lens_models` to a list of model ids to dispatch both lenses
+once per model and merge the findings:
+
+```yaml
+# ~/.config/ansible-plaibook/vars.yml
+agent_family: openai
+review_lens_models:
+  - grok-4.7
+  - gpt-6-luna
+```
+
+A list may mix xAI grok models and hosted OpenAI models; each entry
+resolves its own base URL and API key the way `review_openai_model`
+does. Unset or empty means the single-model behavior, exactly.
+
+Merging is **union + verify**: every finding survives dedup (keyed on
+file, line, and normalised description), and the verify stage re-checks
+Critical and Major findings as usual. This is deliberately not a
+consensus vote: on the measurement that motivated this feature, four
+models reviewed the same CI pipeline and the central finding was
+reported by exactly one of them, while another certified the affected
+control as clean. A majority gate would have discarded the true finding
+3-to-1. Each finding carries the `model` that reported it, and
+`summary.json` lists the lens models that ran.
+
+If one model errors, the review continues with the rest and records the
+failure in `lens_model_failures` in `summary.json` and `last_run.json`
+(and the CLI prints it). A run that lost a model is never presented as
+full coverage. Only the lenses are multiplied — explore and verify keep
+their own single models.
+
 ```yaml
 # ~/.config/ansible-plaibook/vars.yml
 agent_family: openai
