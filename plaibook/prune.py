@@ -191,9 +191,13 @@ def _orphaned_worktree(path: Path) -> tuple[bool, str]:
     gitdir = Path(text.split(":", 1)[1].strip())
     if not gitdir.is_absolute():
         gitdir = path / gitdir
-    if gitdir.exists():
-        return False, f"a git worktree still registered in {gitdir.parent.parent}"
-    return True, f"its repository ({gitdir}) no longer exists"
+    try:
+        os.stat(gitdir)
+    except (FileNotFoundError, NotADirectoryError):  # NotADirectoryError: a parent is now a file
+        return True, f"its repository ({gitdir}) no longer exists"
+    except OSError as exc:
+        return False, f"cannot check its repository ({gitdir}): {exc.strerror or exc}"
+    return False, f"a git worktree still registered in {gitdir.parent.parent}"
 
 
 def plan_cache(cache: Path, *, retention_days: int, scratch_seconds: float, now: float) -> Plan:
@@ -368,8 +372,28 @@ def _rewrite_paths(data: bytes, old_root: Path, new_root: Path) -> bytes:
     return (json.dumps(document, indent=2) + "\n").encode("utf-8")
 
 
+def _make_parents(root: Path, directory: Path, mode: int) -> None:
+    """Create ``directory`` under ``root`` one level at a time, refusing a symlink at ``root`` or below.
+
+    Anything above ``root`` is the user's own layout and is followed.
+    """
+    relative = directory.relative_to(root)
+    current = root
+    for part in (None, *relative.parts):
+        if part is not None:
+            current = current / part
+        try:
+            current.mkdir(mode=mode, parents=part is None)
+        except FileExistsError:
+            pass
+        if current.is_symlink():
+            raise OSError(errno.ELOOP, "is a symlink; kept the old copy", str(current))
+        if not current.is_dir():
+            raise NotADirectoryError(errno.ENOTDIR, "is not a directory; kept the old copy", str(current))
+
+
 def _move(move: Move, new_root: Path) -> None:
-    move.dest.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    _make_parents(new_root, move.dest.parent, 0o755)
     if move.dest.exists() or move.dest.is_symlink():
         raise FileExistsError(errno.EEXIST, "exists; kept the old copy", str(move.dest))
     if move.rewrite_from is not None:
@@ -398,7 +422,7 @@ def _move(move: Move, new_root: Path) -> None:
 
 def _merge_ledger(source: Path, dest: Path) -> None:
     """Old lines first, then any already in the new file. Atomic replace, then unlink the old file."""
-    dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _make_parents(dest.parent, dest.parent, 0o700)
     old = source.read_bytes()
     if old and not old.endswith(b"\n"):
         old += b"\n"

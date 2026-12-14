@@ -113,6 +113,30 @@ def test_worktrees_are_removed_only_when_orphaned(home, tmp_path):
     assert "unpushed" in kept["worktree-clone"]
 
 
+def test_a_worktree_whose_repository_cannot_be_checked_is_kept(home, tmp_path, monkeypatch):
+    cache = _cache(home)
+    gitdir = tmp_path / "repo" / ".git" / "worktrees" / "z"
+    _file(cache / "worktree-unknown" / ".git", OLD, f"gitdir: {gitdir}\n")
+    real_stat = prune.os.stat
+
+    def denied(path, *args, **kwargs):
+        if str(path) == str(gitdir):
+            raise PermissionError(13, "Permission denied", str(path))
+        return real_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(prune.os, "stat", denied)
+    plan = _plan(cache)
+    assert plan.remove == []
+    assert "cannot check" in {item.path.name: item.note for item in plan.kept}["worktree-unknown"]
+
+
+def test_a_worktree_whose_repository_path_became_a_file_is_orphaned(home, tmp_path):
+    cache = _cache(home)
+    _file(tmp_path / "recloned", OLD, "not a directory")
+    _file(cache / "worktree-stale" / ".git", OLD, f"gitdir: {tmp_path / 'recloned' / '.git' / 'worktrees' / 's'}\n")
+    assert [item.path.name for item in _plan(cache).remove] == ["worktree-stale"]
+
+
 def test_symlinks_are_never_followed(home, tmp_path):
     cache = _cache(home)
     victim = _tree(tmp_path / "victim", OLD)
@@ -215,6 +239,28 @@ def test_migrate_moves_reports_and_merges_the_ledger(home):
     ledger = (data / "ledger" / "host.jsonl").read_text(encoding="utf-8").splitlines()
     assert [json.loads(line)["run_id"] for line in ledger] == ["old", "new"]
     assert not (_cache(home) / "ledger" / "host.jsonl").exists()
+
+
+def test_migrate_never_writes_through_a_symlinked_directory(home, tmp_path, capsys):
+    legacy = home / "reviews"
+    target = legacy / "org" / "repo" / "main" / "2026-01-02-abc1234"
+    _file(target / "findings.md", OLD, "report")
+    data = home / ".local" / "share" / "ansible-plaibook"
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (data / "reviews" / "org").mkdir(parents=True)
+    (data / "reviews" / "org" / "repo").symlink_to(outside)
+    _file(_cache(home) / "ledger" / "host.jsonl", OLD, '{"run_id": "old"}\n')
+    other = tmp_path / "other-ledger"
+    other.mkdir()
+    (data / "ledger").symlink_to(other)
+
+    assert main(["prune", "--migrate", "--yes"]) == 1
+    assert (target / "findings.md").read_text(encoding="utf-8") == "report"
+    assert list(outside.iterdir()) == []
+    assert list(other.iterdir()) == []
+    assert (_cache(home) / "ledger" / "host.jsonl").exists()
+    assert "symlink" in capsys.readouterr().err
 
 
 def test_migrate_moves_only_files_inside_review_directories(home, capsys):
