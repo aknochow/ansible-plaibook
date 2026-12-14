@@ -234,7 +234,8 @@
         'summary_run_scoped_path': review_summary_run_scoped_path,
         'findings_run_scoped_path': review_findings_run_scoped_path,
         'exploration_incomplete': review_exploration_incomplete | default(false) | bool,
-        'cache_hit': false
+        'cache_hit': false,
+        'merge_state': (_pr_context.merge_state | default({})) if (review_type == 'pr' and _pr_context is defined) else {}
       }] }}
 
 - name: Append this review execution to the directory runs ledger

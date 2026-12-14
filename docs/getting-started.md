@@ -138,6 +138,27 @@ plai review org/repo/123 --provider openai -e review_openai_model=grok-4.7
 That sends the lenses to `https://api.x.ai/v1` when `OPENAI_BASE_URL` is
 unset. Set `XAI_API_KEY` or `GROK_API_KEY`. A non-interactive run with
 only that key and no saved provider selects `openai` and `grok-4.7`.
+
+`plai config` reads and changes that file:
+
+```bash
+plai config list                                   # every setting
+plai config set agent_family openai                # VALUE is read as YAML
+plai config set review_log_retention_days 30
+plai config add review_neutralization_org_patterns example-org   # append to a list
+plai config remove review_log_retention_days       # unset
+```
+
+`set` and `add` change only settings plaibook defines; pass anything
+else with `-e`. `plai config set plai_skill enabled|disabled` is the same as
+`plai skill enable|disable`. `list` shows a value only for a setting
+plaibook defines (one in the review role's defaults or `review.yml`'s
+play vars, or a plai setting such as `review_log_retention_days`); any
+other key, including an unknown `review_*` name, is listed with its value
+hidden. A setting whose name looks secret (an API key, token, password,
+in any spelling such as `githubToken` or `ssh_key`) is never printed and
+cannot be set: keep secrets in the environment. `-e` still wins over the file. Writing the file drops
+YAML comments.
 Re-reviewing the same SHA is a $0 cache hit unless you pass `-f` /
 `--force`.
 
@@ -197,6 +218,15 @@ prints the reason and failing check names here, not only under `-v`.
 `--triage-ci` (`-e review_triage_ci_failures=true`) explains the failures
 and does not dispatch lenses. A score line
 plus finding counts is not a review.
+
+A PR or MR review also says where the head stands against its base when
+it is not clean: `merge: 3 commits behind main`, `conflicts with main`,
+`blocked`, `draft`, or `some checks are not passing`. The review read the head as it is, not merged
+with the base. This line is informational: it never changes the verdict
+and never skips a review. GitHub reports all of these. GitLab reports
+them from `detailed_merge_status` and the diverged-commit count. Gitea
+reports only whether there are conflicts. `merge_state` in `--json`
+carries the same thing.
 
 `-v` passes `-v` to `ansible-playbook` (task names) and includes the
 full findings.md report. `-vv` / `--debug` passes `-vv` so you see
@@ -333,7 +363,8 @@ finds and asks once. The answer is saved as `plai_skill: enabled` or
 `plai_skill: disabled` in `~/.config/ansible-plaibook/vars.yml`, and
 `plai update` shows it before upgrading. A run without a terminal never
 asks and never writes a skill. Change the setting with
-`plai skill enable` or `plai skill disable` (`plai update --skill
+`plai skill enable` or `plai skill disable`, or
+`plai config set plai_skill enabled|disabled` (`plai update --skill
 enabled|disabled` still works). Disabling stops updates and leaves
 existing copies in place. `plai skill status` lists each copy and writes
 nothing.

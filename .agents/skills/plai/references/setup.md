@@ -23,6 +23,12 @@ plai update --yes     # install the latest release
 
 Ask the user before `plai update` without `--check`.
 
+## Settings
+
+`plai config list` prints the saved settings and is safe to run. Ask the
+user before `plai config set`, `add` or `remove`: they change every later
+review.
+
 ## This skill
 
 | Command | Does |

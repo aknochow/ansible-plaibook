@@ -30,7 +30,7 @@ from typing import Mapping
 import yaml
 
 from plaibook import __version__
-from plaibook.config import CONFIG_DIRNAME, VARS_NAME, ConfigError, load_vars, vars_path
+from plaibook.config import CONFIG_DIRNAME, VARS_NAME, ConfigError, is_secret_name, load_vars, vars_path
 from plaibook.playbook import ANSIBLE_CFG_NAME, PLAYBOOK_NAME, ansible_tool_bin, last_run_dir, last_run_path
 
 IMAGE_REPOSITORY = "ghcr.io/aknochow/plaibook-ee"
@@ -51,7 +51,6 @@ SIGNING_ISSUER = "https://token.actions.githubusercontent.com"
 SIGNING_WORKFLOW = "https://github.com/aknochow/ansible-plaibook/.github/workflows/ee-publish.yml"
 
 # Names like review_openai_max_tokens are settings, so only a trailing "token" counts.
-_SECRET_VAR = re.compile(r"(?i)(api_?key|private_?key|secret|password|passwd|credential|bearer|(?:^|_)token$)")
 
 # What the navigator process needs to find the container engine. Everything
 # else is dropped: ansible-runner copies every ANSIBLE_* variable into the
@@ -335,7 +334,7 @@ def _write_passwd(run: EeRun) -> None:
 
 def _without_secret_names(value):
     if isinstance(value, dict):
-        return {key: _without_secret_names(item) for key, item in value.items() if not _SECRET_VAR.search(str(key))}
+        return {key: _without_secret_names(item) for key, item in value.items() if not is_secret_name(key)}
     if isinstance(value, list):
         return [_without_secret_names(item) for item in value]
     return value
