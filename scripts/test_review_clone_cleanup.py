@@ -175,7 +175,7 @@ def test_run_ansible_playbook_uses_the_given_tmp_dir(tmp_path, monkeypatch):
     seen = {}
     monkeypatch.setattr(playbook, "run_process_group", lambda command, *, env, verbose, timeout: seen.update(env))
     monkeypatch.setattr(playbook, "playbook_timeout_seconds", lambda: 60)
-    monkeypatch.setattr("plaibook.collections.merge_collections_path", lambda env, home=None: None)
+    monkeypatch.setattr("plaibook.collections.merge_collections_path", lambda env, **kwargs: None)
     playbook.run_ansible_playbook(["true"], playbook_root=tmp_path, verbose=False, tmp_dir=tmp_path / "run")
     assert seen["TMPDIR"] == str(tmp_path / "run")
 
