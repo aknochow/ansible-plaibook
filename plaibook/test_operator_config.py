@@ -113,6 +113,30 @@ def test_a_missing_defaults_file_in_a_playbook_tree_is_an_error(vars_file, monke
         operator_config.declared_settings.cache_clear()
 
 
+def test_add_refuses_a_scalar_setting_stored_as_a_list(vars_file, capsys):
+    vars_file.parent.mkdir(parents=True)
+    vars_file.write_text("review_extra_notes: [one]\n", encoding="utf-8")
+    assert main(["config", "add", "review_extra_notes", "two"]) == 2
+    assert "not a list" in capsys.readouterr().err
+    assert _read(vars_file)["review_extra_notes"] == ["one"]
+
+
+def test_save_vars_waits_for_the_vars_lock(vars_file):
+    import threading
+
+    from plaibook import operator_config
+    from plaibook.config import save_vars
+
+    done = threading.Event()
+    with operator_config._locked(None):
+        worker = threading.Thread(target=lambda: (save_vars({"plai_skill": "enabled"}), done.set()))
+        worker.start()
+        assert not done.wait(0.3)
+    worker.join(5)
+    assert done.is_set()
+    assert _read(vars_file)["plai_skill"] == "enabled"
+
+
 def test_add_refuses_a_scalar_setting(vars_file, capsys):
     assert main(["config", "set", "review_extra_notes", "one"]) == 0
     assert main(["config", "add", "review_extra_notes", "x"]) == 2

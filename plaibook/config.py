@@ -3,11 +3,13 @@
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import os
 import re
 import sys
 from pathlib import Path
-from typing import Any, Mapping, TextIO
+from typing import Any, Iterator, Mapping, TextIO
 
 import yaml
 
@@ -102,6 +104,23 @@ def load_vars(*, path: Path | None = None, env: Mapping[str, str] | None = None)
     return dict(loaded)
 
 
+@contextlib.contextmanager
+def vars_lock(target: Path) -> Iterator[None]:
+    """Hold vars.yml.lock for one whole read-modify-write, so two writers do not lose a change."""
+    resolved = Path(os.path.realpath(target))
+    lock = resolved.with_name(resolved.name + ".lock")
+    try:
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0), 0o600)
+    except OSError as exc:
+        raise ConfigError(f"cannot write {target}: cannot lock {lock.name}: {exc}") from exc
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 def save_vars(
     updates: Mapping[str, Any],
     *,
@@ -109,18 +128,19 @@ def save_vars(
     env: Mapping[str, str] | None = None,
 ) -> Path:
     target = path if path is not None else vars_path(env=env)
-    current = load_vars(path=target)
-    current.update(dict(updates))
-    try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(
-            yaml.safe_dump(current, sort_keys=False, default_flow_style=False),
-            encoding="utf-8",
-        )
-    except OSError as exc:
-        raise ConfigError(
-            f"cannot write {target}: {exc}. Check permissions on the config directory."
-        ) from exc
+    with vars_lock(target):
+        current = load_vars(path=target)
+        current.update(dict(updates))
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(
+                yaml.safe_dump(current, sort_keys=False, default_flow_style=False),
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            raise ConfigError(
+                f"cannot write {target}: {exc}. Check permissions on the config directory."
+            ) from exc
     return target
 
 

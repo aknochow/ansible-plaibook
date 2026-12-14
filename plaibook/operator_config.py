@@ -18,8 +18,6 @@ secret-looking name. Writing the file drops YAML comments.
 
 from __future__ import annotations
 
-import contextlib
-import fcntl
 import functools
 import json
 import os
@@ -27,11 +25,11 @@ import re
 import tempfile
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Iterator, Mapping
+from typing import Any, Mapping
 
 import yaml
 
-from plaibook.config import FAMILIES, ConfigError, is_secret_name, load_vars, vars_path
+from plaibook.config import FAMILIES, ConfigError, is_secret_name, load_vars, vars_lock, vars_path
 
 # Settings that take one value; add would turn them into a list.
 SINGLE_VALUE = frozenset({"agent_family", "review_log_retention_days", "plai_skill", "review_output_base"})
@@ -214,21 +212,9 @@ def check_known(key: str) -> None:
         )
 
 
-@contextlib.contextmanager
-def _locked(env: Mapping[str, str] | None) -> Iterator[None]:
+def _locked(env: Mapping[str, str] | None):
     """Hold vars.yml.lock for one whole read-modify-write, so two plai config runs do not lose a change."""
-    target = Path(os.path.realpath(vars_path(env=env)))
-    lock = target.with_name(target.name + ".lock")
-    try:
-        lock.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0), 0o600)
-    except OSError as exc:
-        raise ConfigError(f"cannot lock {lock}: {exc}") from exc
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        yield
-    finally:
-        os.close(fd)
+    return vars_lock(vars_path(env=env))
 
 
 def set_value(key: str, text: str, *, env: Mapping[str, str] | None = None) -> tuple[Path, Any]:
@@ -258,12 +244,9 @@ def add_value(key: str, text: str, *, env: Mapping[str, str] | None = None) -> t
     value = parse_value(text)
     with _locked(env):
         settings = load_vars(env=env)
-        if key in settings:
-            current = settings[key]
-        elif isinstance(declared_settings().get(key), list):
-            current = []
-        else:
+        if not isinstance(declared_settings().get(key), list):
             raise ConfigError(f"{key} is not a list setting. Use plai config set {key} VALUE.")
+        current = settings.get(key, [])
         if not isinstance(current, list):
             raise ConfigError(f"{key} is {type(current).__name__}, not a list. Use plai config set {key} VALUE.")
         if any(_same(item, value) for item in current):
