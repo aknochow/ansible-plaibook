@@ -418,8 +418,8 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
             "Lists what it would remove, grouped by kind, with sizes. Nothing is "
             "removed without --yes. By default: run scratch and leaked clones "
             "older than the playbook timeout, logs and last_run files older than "
-            "review_log_retention_days, and orphaned worktree-* directories in the "
-            "cache. Reports only with --reports --older-than. The ledger is never "
+            "review_log_retention_days. worktree-* directories are listed as kept, "
+            "never removed. Reports only with --reports --older-than. The ledger is never "
             "removed. Refuses to remove anything while a plai review is running."
         ),
     )

@@ -12,9 +12,9 @@ Default scope, all in the cache (:func:`plaibook.paths.cache_dir`):
 - logs and results: task-failure logs, ``debug_prompts/<target>``, paired
   diff files, and ``last_run.<run_id>.json``, older than
   ``review_log_retention_days``;
-- orphaned ``worktree-*`` directories: linked git worktrees whose
-  repository no longer exists. A ``worktree-*`` directory that is still a
-  git checkout can hold unpushed work, so it is listed as kept.
+- nothing in ``worktree-*`` directories: one can hold uncommitted or
+  unpushed work even after its repository is gone, so each is listed as
+  kept with the reason, for deleting by hand.
 
 ``--reports --older-than AGE`` also removes review directories in
 ``review_output_base`` whose date is older than AGE, and appends a
@@ -70,7 +70,6 @@ KIND_LABELS = {
     "scratch": "Leaked clones and run scratch",
     "logs": "Logs and debug prompts",
     "last_run": "last_run result files",
-    "worktree": "Orphaned worktree directories",
     "reports": "Reports",
 }
 
@@ -181,31 +180,34 @@ def _entries(path: Path, errors: list[str] | None = None) -> list[os.DirEntry]:
         return []
 
 
-def _orphaned_worktree(path: Path) -> tuple[bool, str]:
-    """True when ``path`` is a linked worktree whose repository is gone."""
+def _worktree_note(path: Path) -> str:
+    """Why a ``worktree-*`` directory is kept: what it is, and whether its repository is still there."""
     marker = path / ".git"
     if marker.is_symlink():
-        return False, "its .git is a symlink"
+        return "its .git is a symlink"
     if marker.is_dir():
-        return False, "a git checkout with its own history, which can hold unpushed work"
+        return "a git checkout with its own history, which can hold unpushed work"
     if not marker.is_file():
-        return False, "not a git worktree"
+        return "not a git worktree"
     try:
         text = marker.read_text(encoding="utf-8", errors="replace").strip()
     except OSError as exc:
-        return False, f"cannot read .git: {exc}"
+        return f"cannot read .git: {exc}"
     if not text.startswith("gitdir:"):
-        return False, "its .git file is not a worktree link"
+        return "its .git file is not a worktree link"
     gitdir = Path(text.split(":", 1)[1].strip())
     if not gitdir.is_absolute():
         gitdir = path / gitdir
     try:
         os.stat(gitdir)
     except (FileNotFoundError, NotADirectoryError):  # NotADirectoryError: a parent is now a file
-        return True, f"its repository ({gitdir}) no longer exists"
+        return (
+            f"its repository ({gitdir}) no longer exists; it can still hold uncommitted work, "
+            "so check it and delete it by hand"
+        )
     except OSError as exc:
-        return False, f"cannot check its repository ({gitdir}): {exc.strerror or exc}"
-    return False, f"a git worktree still registered in {gitdir.parent.parent}"
+        return f"cannot check its repository ({gitdir}): {exc.strerror or exc}"
+    return f"a git worktree still registered in {gitdir.parent.parent}"
 
 
 def plan_cache(cache: Path, *, retention_days: int, scratch_seconds: float, now: float) -> Plan:
@@ -239,9 +241,8 @@ def plan_cache(cache: Path, *, retention_days: int, scratch_seconds: float, now:
         elif _DIFF_PAIR.fullmatch(entry.name) and entry.is_file(follow_symlinks=False):
             consider("logs", path, log_cutoff)
         elif entry.name.startswith(WORKTREE_PREFIX) and entry.is_dir(follow_symlinks=False):
-            orphaned, reason = _orphaned_worktree(path)
-            item = Item("worktree", path, tree_size(path), reason)
-            (plan.remove if orphaned else plan.kept).append(item)
+            # Never removed: a worktree can hold uncommitted work whether or not its repository is gone.
+            plan.kept.append(Item("worktree", path, tree_size(path), _worktree_note(path)))
     return plan
 
 
@@ -263,7 +264,11 @@ def plan_reports(reviews: Path, *, older_than_days: int, now: float) -> Plan:
     if reviews.is_symlink():
         plan.errors.append(f"{reviews} is a symlink; plai prune leaves it alone.")
         return plan
-    cutoff = datetime.fromtimestamp(now - older_than_days * 86400, tz=timezone.utc).date()
+    try:
+        cutoff = datetime.fromtimestamp(now - older_than_days * 86400, tz=timezone.utc).date()
+    except (OverflowError, OSError, ValueError):
+        plan.errors.append(f"--older-than {older_than_days} days reaches back past the earliest date plai can handle.")
+        return plan
     for path in _review_dirs(reviews, plan.errors):
         match = _REVIEW_DIR.fullmatch(path.name)
         try:

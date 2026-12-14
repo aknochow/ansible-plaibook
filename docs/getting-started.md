@@ -407,9 +407,11 @@ By default it looks only in the cache (`~/.cache/ansible-plaibook`):
   timeout;
 - task-failure logs, `debug_prompts/`, paired diff files and
   `last_run.<run_id>.json`, older than `review_log_retention_days`;
-- `worktree-*` directories whose git repository no longer exists. One
-  that is still a git checkout can hold unpushed work, so it is listed
-  as kept, and you delete it by hand.
+
+`worktree-*` directories are never removed, even when their git
+repository no longer exists: one can still hold uncommitted or
+unpushed work. `plai prune` lists each as kept with the reason, and you
+delete it by hand.
 
 Reports are removed only with `--reports --older-than AGE` (days, like
 `90`, `90d` or `12w`), going by the date in each review's directory

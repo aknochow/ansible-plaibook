@@ -98,7 +98,7 @@ def test_zero_retention_keeps_logs_but_not_leaked_scratch(home):
     assert _kinds(_plan(cache, days=0)) == {"scratch": {"run-OLD-abc"}}
 
 
-def test_worktrees_are_removed_only_when_orphaned(home, tmp_path):
+def test_worktrees_are_never_removed(home, tmp_path):
     cache = _cache(home)
     orphan = cache / "worktree-orphan"
     _file(orphan / ".git", OLD, f"gitdir: {tmp_path / 'gone' / '.git' / 'worktrees' / 'x'}\n")
@@ -107,9 +107,11 @@ def test_worktrees_are_removed_only_when_orphaned(home, tmp_path):
     _file(cache / "worktree-registered" / ".git", OLD, f"gitdir: {registered_gitdir}\n")
     (cache / "worktree-clone" / ".git").mkdir(parents=True)
     plan = _plan(cache)
-    assert [item.path.name for item in plan.remove] == ["worktree-orphan"]
+    assert plan.remove == []
     kept = {item.path.name: item.note for item in plan.kept}
-    assert set(kept) == {"worktree-registered", "worktree-clone"}
+    assert set(kept) == {"worktree-orphan", "worktree-registered", "worktree-clone"}
+    assert "no longer exists" in kept["worktree-orphan"] and "uncommitted" in kept["worktree-orphan"]
+    assert "still registered" in kept["worktree-registered"]
     assert "unpushed" in kept["worktree-clone"]
 
 
@@ -130,11 +132,18 @@ def test_a_worktree_whose_repository_cannot_be_checked_is_kept(home, tmp_path, m
     assert "cannot check" in {item.path.name: item.note for item in plan.kept}["worktree-unknown"]
 
 
-def test_a_worktree_whose_repository_path_became_a_file_is_orphaned(home, tmp_path):
+def test_a_worktree_whose_repository_path_became_a_file_is_reported_gone(home, tmp_path):
     cache = _cache(home)
     _file(tmp_path / "recloned", OLD, "not a directory")
     _file(cache / "worktree-stale" / ".git", OLD, f"gitdir: {tmp_path / 'recloned' / '.git' / 'worktrees' / 's'}\n")
-    assert [item.path.name for item in _plan(cache).remove] == ["worktree-stale"]
+    plan = _plan(cache)
+    assert plan.remove == []
+    assert "no longer exists" in {item.path.name: item.note for item in plan.kept}["worktree-stale"]
+
+
+def test_an_older_than_past_the_earliest_date_is_a_planning_error(home):
+    plan = prune.plan_reports(home / "reviews", older_than_days=10**9, now=time.time())
+    assert plan.remove == [] and "earliest date" in plan.errors[0]
 
 
 def test_symlinks_are_never_followed(home, tmp_path):
