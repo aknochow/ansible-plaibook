@@ -9,6 +9,12 @@
 # trio the other providers get. verify_agent_prompt.j2's tool references
 # don't apply there, so it gets its own claude_cli prompt template
 # rather than an in-template agent_family branch.
+# The spinner reads this task's name: "verify finding 2 of 5".
+- name: "Verify finding {{ (verify_finding_position | default(0) | int) + 1 }} of {{ verify_scoped_findings | default([]) | length }}"
+  ansible.builtin.debug:
+    msg: "Verifying finding {{ (verify_finding_position | default(0) | int) + 1 }}"
+    verbosity: 2
+
 - name: Generate a per-run prompt nonce for the dispatch canary
   ansible.builtin.include_tasks: generate_prompt_nonce.yml
 
