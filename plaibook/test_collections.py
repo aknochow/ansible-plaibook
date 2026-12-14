@@ -1166,3 +1166,23 @@ def test_two_pin_sets_get_their_own_caches(tmp_path, monkeypatch):
     env: dict[str, str] = {}
     merge_collections_path(env, home=home, playbook_root=second)
     assert env["ANSIBLE_COLLECTIONS_PATH"].split(os.pathsep)[0] == str(dest_two)
+
+
+def test_unused_pin_sets_are_removed_after_a_month(tmp_path):
+    import time as _time
+
+    from plaibook.collections import _remove_unused_pin_sets
+
+    base = tmp_path / "collections"
+    current, old, recent = base / ("a" * 16), base / ("b" * 16), base / ("c" * 16)
+    other = base / "ansible_collections"
+    for path in (current, old, recent, other):
+        path.mkdir(parents=True)
+        (path / ".requirements.sha256").write_text("x\n")
+    month = 31 * 86400
+    os.utime(old / ".requirements.sha256", (_time.time() - month, _time.time() - month))
+    linked = base / ("d" * 16)
+    linked.symlink_to(old)
+    _remove_unused_pin_sets(current)
+    assert not old.exists() and current.exists() and recent.exists() and other.exists()
+    assert linked.is_symlink()

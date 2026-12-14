@@ -15,7 +15,7 @@ if [[ -z "${ANSIBLE_COLLECTIONS_PATH:-}" ]]; then
   # plai keys the cache by this checkout's pins: collections/<sha256[:16]>.
   # The flat collections/ is what plai used before that.
   _collections="${HOME}/.cache/ansible-plaibook/collections"
-  _pins="$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest()[:16])' collections-requirements.yml 2>/dev/null || true)"
+  _pins="$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest()[:16])' "${REPO_ROOT}/collections-requirements.yml" 2>/dev/null || true)"
   if [[ -n "${_pins}" && -d "${_collections}/${_pins}/ansible_collections" ]]; then
     export ANSIBLE_COLLECTIONS_PATH="${_collections}/${_pins}"
   elif [[ -d "${_collections}/ansible_collections" ]]; then

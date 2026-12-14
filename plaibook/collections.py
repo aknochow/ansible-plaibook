@@ -567,15 +567,6 @@ def ensure_collections(
             raise CollectionInstallError(
                 f"{path} exists and is not a directory. Remove it so {CACHE_DIRNAME} can own this cache."
             )
-    if dest.is_symlink():
-        raise CollectionInstallError(
-            f"{dest} is a symlink; plaibook will not install collections "
-            f"through it. Remove the symlink so {CACHE_DIRNAME} can own this cache."
-        )
-    if dest.exists() and not dest.is_dir():
-        raise CollectionInstallError(
-            f"{dest} exists and is not a directory. Remove it so {CACHE_DIRNAME} can own this cache."
-        )
     try:
         dest.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
@@ -586,7 +577,7 @@ def ensure_collections(
     stamp = dest / STAMP_NAME
     with _exclusive_collections_lock(home):
         if _cache_matches(dest, digest, required):
-            # Last use, for whoever prunes pin sets that are no longer used.
+            # Last use: _remove_unused_pin_sets keeps pin sets used recently.
             try:
                 os.utime(stamp)
             except OSError:
@@ -631,7 +622,34 @@ def ensure_collections(
             missing = [f"{ns}.{name}" for ns, name in needed if not collection_is_installed(dest, ns, name)]
             raise CollectionInstallError(f"GitHub collection install into {dest} still missing {', '.join(missing)}")
         stamp.write_text(digest + "\n", encoding="utf-8")
+        _remove_unused_pin_sets(dest)
         return dest
+
+
+_PIN_DIR = re.compile(rf"[0-9a-f]{{{PIN_KEY_LENGTH}}}")
+UNUSED_PIN_SET_DAYS = 30
+
+
+def _remove_unused_pin_sets(current: Path, *, now: float | None = None) -> None:
+    """Delete sibling pin-set caches no run has used for UNUSED_PIN_SET_DAYS.
+
+    Every run touches its own stamp, and no review runs for a day, so an
+    old stamp means no running review uses that directory. Called under
+    the collections lock. Symlinks and non-pin directories are left alone.
+    """
+    cutoff = (time.time() if now is None else now) - UNUSED_PIN_SET_DAYS * 86400
+    for sibling in current.parent.iterdir():
+        if sibling == current or not _PIN_DIR.fullmatch(sibling.name):
+            continue
+        if sibling.is_symlink() or not sibling.is_dir():
+            continue
+        stamp = sibling / STAMP_NAME
+        try:
+            last_used = (stamp if stamp.is_file() else sibling).stat().st_mtime
+        except OSError:
+            continue
+        if last_used < cutoff:
+            shutil.rmtree(sibling, ignore_errors=True)
 
 
 def _quiet_git_env(env: dict[str, str]) -> None:
