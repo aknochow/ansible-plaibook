@@ -45,6 +45,29 @@ _CAMEL_SECRET = re.compile(
 )
 # All-capitals names with no separator before the word: SSHKEY, GITHUBTOKENS, DEPLOYAUTHHEADER.
 _UPPER_SECRET = re.compile(r"[A-Z0-9](?:TOKEN|KEY|AUTH)")
+# A plural "tokens" word (github_tokens) is secret, unless the word before it
+# counts tokens: max_tokens, input_tokens and cache_read_tokens are numbers.
+_TOKEN_COUNT_WORDS = frozenset(
+    {"max", "min", "num", "new", "budget", "context", "output", "completion", "input", "cached", "prompt",
+     "reasoning", "thinking", "total", "read", "write"}
+)
+# These words count tokens only after the word given: cache_read_tokens, max_new_tokens.
+_COUNT_ONLY_AFTER = {"read": {"cache"}, "write": {"cache"}, "new": {"max", "min"}}
+
+
+def _secret_tokens_word(text: str) -> bool:
+    words = re.split(r"[_.-]", text.lower())
+    for index, word in enumerate(words):
+        if word != "tokens":
+            continue
+        before = words[index - 1] if index else ""
+        if before not in _TOKEN_COUNT_WORDS:
+            return True
+        if before in _COUNT_ONLY_AFTER and (index < 2 or words[index - 2] not in _COUNT_ONLY_AFTER[before]):
+            return True  # registry_read_tokens and new_tokens are credentials
+    return False
+
+
 # A bare "key" word: github_key, ssh-key, deploy.key.
 _KEY_WORD = re.compile(r"(?i)(?:^|[_.-])keys?(?:[_.-]|$)")
 
@@ -53,7 +76,9 @@ def is_secret_name(name: object) -> bool:
     """True when a setting's name looks like it holds a secret."""
     text = str(name)
     patterns = (SECRET_NAME, _CAMEL_SECRET, _UPPER_SECRET, _KEY_WORD)
-    return any(pattern.search(text) for pattern in patterns)
+    if any(pattern.search(text) for pattern in patterns):
+        return True
+    return _secret_tokens_word(text)
 
 
 class ConfigError(Exception):

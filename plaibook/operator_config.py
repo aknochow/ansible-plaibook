@@ -23,6 +23,7 @@ import json
 import os
 import re
 import tempfile
+from contextlib import AbstractContextManager
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Mapping
@@ -212,7 +213,7 @@ def check_known(key: str) -> None:
         )
 
 
-def _locked(env: Mapping[str, str] | None):
+def _locked(env: Mapping[str, str] | None) -> AbstractContextManager[None]:
     """Hold vars.yml.lock for one whole read-modify-write, so two plai config runs do not lose a change."""
     return vars_lock(vars_path(env=env))
 

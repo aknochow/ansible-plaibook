@@ -166,13 +166,28 @@ def test_a_broken_file_is_reported(vars_file, capsys):
 
 @pytest.mark.parametrize(
     "name",
+    ["review_xai_max_tokens", "review_gemini_max_output_tokens", "review_openai_max_completion_tokens",
+     "review_openai_continuity_max_completion_tokens", "input_tokens", "total_cache_read_tokens",
+     "cache_write_tokens", "cached_tokens", "budget_tokens", "max_new_tokens", "min_new_tokens",
+     "min_tokens", "num_tokens", "context_tokens"],
+)
+def test_token_count_names_are_not_secret(name):
+    from plaibook.config import is_secret_name
+
+    assert not is_secret_name(name)
+
+
+@pytest.mark.parametrize(
+    "name",
     ["SSHKey", "AWSSecretKey", "github_key", "ssh-key", "githubKey",
      "githubTokenValue", "dbPassword", "myApiKey", "githubAccessToken", "tokenValue", "AUTHTOKEN",
      "api-key", "github.token", "my-token", "private.key",
      "auth-header",
      "aws_access_key_id", "ssh_passphrase", "authorization", "auth_header", "github_token_file", "token_value",
      "session_id", "cookie", "GITLAB_TOKEN", "SSHKEY", "githubSSHKEY", "GITHUBTOKEN", "GITHUBTOKENS",
-     "GITLABTOKENVALUE", "DEPLOYAUTHHEADER"],
+     "GITLABTOKENVALUE", "DEPLOYAUTHHEADER", "github_tokens", "refresh_tokens", "tokens",
+     "registry_read_tokens", "gitlab_write_tokens", "nomax_tokens", "github_tokens_max_tokens",
+     "new_tokens", "github_new_tokens"],
 )
 def test_more_secret_names_are_hidden_and_refused(vars_file, capsys, name):
     vars_file.parent.mkdir(parents=True)
