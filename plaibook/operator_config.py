@@ -27,7 +27,7 @@ from typing import Any, Mapping
 
 import yaml
 
-from plaibook.config import FAMILIES, SECRET_NAME, ConfigError, load_vars, unknown_provider_message, vars_path
+from plaibook.config import FAMILIES, ConfigError, is_secret_name, load_vars, unknown_provider_message, vars_path
 
 # Settings that take one value; add would turn them into a list.
 SINGLE_VALUE = frozenset({"agent_family", "review_log_retention_days", "plai_skill", "review_output_base"})
@@ -41,7 +41,7 @@ def check_key(key: str) -> None:
 
 
 def check_not_secret(key: str) -> None:
-    if SECRET_NAME.search(key):
+    if is_secret_name(key):
         raise ConfigError(
             f"{key} looks like a secret. Keep secrets in the environment, not in vars.yml, "
             "which plai prints and copies."
@@ -54,7 +54,7 @@ def parse_value(text: str) -> Any:
         value = yaml.safe_load(text)
     except yaml.YAMLError as exc:
         raise ConfigError(f"cannot read {text!r} as a value: {exc}") from exc
-    if value is None:
+    if value is None or (isinstance(value, str) and not value.strip()):
         raise ConfigError("an empty value would unset the setting. Use plai config remove KEY.")
     if isinstance(value, (dict, list)):
         raise ConfigError("set takes one value. For a list, use plai config add KEY VALUE once per item.")
@@ -73,9 +73,33 @@ def validate(key: str, value: Any) -> None:
             raise ConfigError(str(exc)) from exc
 
 
+# list shows a value only for a setting plaibook knows is not a secret. Any
+# other key is listed with its value hidden: name patterns alone kept
+# missing new ways to spell a credential.
+_SHOWN_KEYS = frozenset({"agent_family", "plai_skill", "use_sandbox", "post_results", "cleanup_sandbox_onfail"})
+_SHOWN_PREFIXES = ("review_", "sandbox_")
+HIDDEN_UNKNOWN = "(hidden: not a known plaibook setting)"
+_PLAIN_KEY = re.compile(r"[A-Za-z0-9_.-]{1,200}")
+
+
+def shown(key: object) -> bool:
+    text = str(key)
+    return (text in _SHOWN_KEYS or text.startswith(_SHOWN_PREFIXES)) and not is_secret_name(text)
+
+
+def _key_text(key: object) -> str:
+    """A key as printable text: control characters in a key never reach the terminal."""
+    text = str(key)
+    return text if _PLAIN_KEY.fullmatch(text) else json.dumps(text, ensure_ascii=True)
+
+
+def masked_top_level(settings: Mapping[str, Any]) -> dict[str, Any]:
+    return {key: masked_settings(value) if shown(key) else HIDDEN_UNKNOWN for key, value in settings.items()}
+
+
 def masked_settings(value: Any) -> Any:
     if isinstance(value, dict):
-        return {key: HIDDEN if SECRET_NAME.search(str(key)) else masked_settings(item) for key, item in value.items()}
+        return {key: HIDDEN if is_secret_name(key) else masked_settings(item) for key, item in value.items()}
     if isinstance(value, list):
         return [masked_settings(item) for item in value]
     return value
@@ -88,8 +112,8 @@ def _flow(value: Any) -> str:
         return "null"
     if isinstance(value, (int, float)):
         return str(value)
-    if value == HIDDEN:
-        return HIDDEN
+    if value in (HIDDEN, HIDDEN_UNKNOWN):
+        return value
     if isinstance(value, str):
         # Quote a string that YAML would read back as something else
         # ("true", "14", "a: b"), so the listing shows what is stored.
@@ -103,7 +127,7 @@ def _flow(value: Any) -> str:
 
 def render(settings: Mapping[str, Any]) -> str:
     """One line per setting; a list or mapping as one line of YAML flow style."""
-    return "\n".join(f"{key}: {_flow(value)}" for key, value in masked_settings(dict(settings)).items())
+    return "\n".join(f"{_key_text(key)}: {_flow(value)}" for key, value in masked_top_level(dict(settings)).items())
 
 
 def write_vars(settings: Mapping[str, Any], *, path: Path | None = None, env: Mapping[str, str] | None = None) -> Path:

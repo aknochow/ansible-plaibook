@@ -11,7 +11,7 @@ import yaml
 from plaibook import cli
 from plaibook.cli import main
 from plaibook.config import ConfigError
-from plaibook.operator_config import HIDDEN, masked_settings, parse_value, render
+from plaibook.operator_config import HIDDEN, HIDDEN_UNKNOWN, masked_settings, parse_value, render
 
 
 @pytest.fixture
@@ -102,13 +102,14 @@ def test_add_refuses_a_scalar_setting(vars_file, capsys):
 def test_list_never_prints_a_secret_value(vars_file, capsys):
     vars_file.parent.mkdir(parents=True)
     vars_file.write_text(
-        "agent_family: openai\nopenai_api_key: sk-SECRET\nnested:\n  password: hunter2\n  ok: 1\n",
+        "agent_family: openai\nopenai_api_key: sk-SECRET\nreview_nested:\n  password: hunter2\n  ok: 1\n",
         encoding="utf-8",
     )
     assert main(["config", "list"]) == 0
     out = capsys.readouterr().out
     assert "sk-SECRET" not in out and "hunter2" not in out
-    assert "agent_family: openai" in out and "openai_api_key: " + HIDDEN in out
+    assert "agent_family: openai" in out and "openai_api_key: " + HIDDEN_UNKNOWN in out
+    assert "review_nested: {ok: 1, password:" in out
 
 
 def test_a_broken_file_is_reported(vars_file, capsys):
@@ -120,7 +121,8 @@ def test_a_broken_file_is_reported(vars_file, capsys):
 
 @pytest.mark.parametrize(
     "name",
-    ["githubAccessToken", "tokenValue", "AUTHTOKEN", "api-key", "github.token", "my-token", "private.key",
+    ["githubTokenValue", "dbPassword", "myApiKey", "githubAccessToken", "tokenValue", "AUTHTOKEN",
+     "api-key", "github.token", "my-token", "private.key",
      "auth-header",
      "aws_access_key_id", "ssh_passphrase", "authorization", "auth_header", "github_token_file", "token_value",
      "session_id", "cookie", "GITLAB_TOKEN"],
@@ -165,15 +167,19 @@ def test_helpers():
         parse_value("{a: 1}")
     hidden = masked_settings({"auth_token": "t", "list": [{"secret": 1}]})
     assert hidden == {"auth_token": HIDDEN, "list": [{"secret": HIDDEN}]}
-    assert render({"a": True, "b": None, "c": [1, 2], "d": 0.5}) == "a: true\nb: null\nc: [1, 2]\nd: 0.5"
+    rendered = render({"review_a": True, "review_b": None, "review_c": [1, 2], "review_d": 0.5})
+    assert rendered == "review_a: true\nreview_b: null\nreview_c: [1, 2]\nreview_d: 0.5"
 
 
 def test_list_quotes_strings_yaml_would_misread(vars_file, capsys):
     vars_file.parent.mkdir(parents=True)
-    vars_file.write_text('a: "true"\nb: "14"\nc: "x: y"\nd: plain\ne: true\nf: 14\n', encoding="utf-8")
+    vars_file.write_text(
+        'review_a: "true"\nreview_b: "14"\nreview_c: "x: y"\nreview_d: plain\nreview_e: true\nreview_f: 14\n',
+        encoding="utf-8",
+    )
     assert main(["config", "list"]) == 0
     out = capsys.readouterr().out
-    for line in ('a: "true"', 'b: "14"', 'c: "x: y"', "d: plain", "e: true", "f: 14"):
+    for line in ('review_a: "true"', 'review_b: "14"', 'review_c: "x: y"', "review_d: plain", "review_e: true"):
         assert line in out
 
 
@@ -201,3 +207,28 @@ def test_remove_takes_out_one_item(vars_file):
     vars_file.write_text("items: [a, b, a]\n", encoding="utf-8")
     assert main(["config", "remove", "items", "a"]) == 0
     assert _read(vars_file)["items"] == ["b", "a"]
+
+
+def test_unknown_settings_are_listed_with_the_value_hidden(vars_file, capsys):
+    vars_file.parent.mkdir(parents=True)
+    vars_file.write_text("my_custom_thing: visible-or-not\nreview_label: shown\n", encoding="utf-8")
+    assert main(["config", "list"]) == 0
+    out = capsys.readouterr().out
+    assert "visible-or-not" not in out
+    assert f"my_custom_thing: {HIDDEN_UNKNOWN}" in out and "review_label: shown" in out
+
+
+def test_a_key_with_control_characters_is_escaped(vars_file, capsys):
+    vars_file.parent.mkdir(parents=True)
+    vars_file.write_text('"evil\\e]52;c;aGk=\\a": 1\n', encoding="utf-8")
+    assert main(["config", "list"]) == 0
+    out = capsys.readouterr().out
+    assert "\x1b" not in out and "\x07" not in out
+    assert '"evil\\u001b]52;c;aGk=\\u0007"' in out
+
+
+@pytest.mark.parametrize("value", ['""', "''", '"  "'])
+def test_set_and_add_refuse_an_empty_string(vars_file, capsys, value):
+    assert main(["config", "set", "review_label", value]) == 2
+    assert main(["config", "add", "review_labels", value]) == 2
+    assert not vars_file.exists()
