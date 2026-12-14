@@ -219,6 +219,15 @@ prints the reason and failing check names here, not only under `-v`.
 and does not dispatch lenses. A score line
 plus finding counts is not a review.
 
+A PR or MR review also says where the head stands against its base when
+it is not clean: `merge: 3 commits behind main`, `conflicts with main`,
+`blocked`, `draft`, or `some checks are not passing`. The review read the head as it is, not merged
+with the base. This line is informational: it never changes the verdict
+and never skips a review. GitHub reports all of these. GitLab reports
+them from `detailed_merge_status` and the diverged-commit count. Gitea
+reports only whether there are conflicts. `merge_state` in `--json`
+carries the same thing.
+
 `-v` passes `-v` to `ansible-playbook` (task names) and includes the
 full findings.md report. `-vv` / `--debug` passes `-vv` so you see
 task names and module args; there is no spinner. `--full` dumps that
@@ -469,8 +478,11 @@ OpenShell and provider SDKs there, then continues with that interpreter.
 
 On first use, the CLI fetches collections from GitHub into
 `~/.cache/ansible-plaibook/collections`; it does not install into
-`~/.ansible` or use galaxy.ansible.com. CLI scratch files are kept in
-`~/.cache/ansible-plaibook/tmp`.
+`~/.ansible` or use galaxy.ansible.com. Each set of collection pins (one
+`collections-requirements.yml`) gets its own directory there, named for
+its hash, so a `--root` checkout or another install with different pins
+does not rewrite the collections a running review uses. CLI scratch files
+are kept in `~/.cache/ansible-plaibook/tmp`.
 
 With the default sandbox policy, model API calls stay on the controller;
 the sandbox does not need access to OpenAI, Anthropic, or Gemini. Guest
