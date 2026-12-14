@@ -10,7 +10,7 @@ collections:
   - name: https://github.com/aknochow/ansible-openshell.git
     type: git
     # SHA is ansible-openshell #49 on main (tests SDK 0.1.11). SDK range is still openshell>=0.1.3,<0.2 from #36.
-    version: 1350ea95180da8a128663252c72a1c356c364a64
+    version: a95c9894635e7837341fdd07f0f85521e6fddd02
   - name: https://github.com/aknochow/ansible-claude.git
     type: git
     # SHA is ansible-claude #39 on main (agent returns rate_limit and limit_reached). SDK pins are still anthropic 1.11.0 and claude-agent-sdk 0.2.163 from #30.

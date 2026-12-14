@@ -345,24 +345,6 @@ def test_publish_refuses_a_replaced_cache_directory(tmp_path):
         _publish(run, tmp_path)
 
 
-def test_publish_accepts_a_fast_path_target_in_the_legacy_reviews_mount(tmp_path):
-    run = _run_dirs(tmp_path)
-    legacy = tmp_path / "old-reviews"
-    legacy.mkdir()
-    _last_run(run, {"targets": [{"summary_path": str(legacy / "org" / "summary.json")}]})
-    with pytest.raises(ee.EeError, match="outside"):
-        _publish(run, tmp_path)
-    published = ee.publish_results(
-        run,
-        reviews_root=tmp_path / "reviews",
-        ledger_dir=tmp_path / "ledger",
-        ledger_name="host",
-        home=tmp_path,
-        legacy_reviews_root=legacy,
-    )
-    assert published == last_run_path(run.run_id, tmp_path)
-
-
 def test_publish_refuses_a_target_that_names_a_host_file(tmp_path):
     run = _run_dirs(tmp_path)
     _last_run(run, {"targets": [{"summary_run_scoped_path": str(tmp_path / ".ssh" / "config.json")}]})
@@ -462,16 +444,15 @@ def _run_ee_review(ee_host, monkeypatch, *extra: str) -> dict:
     return seen
 
 
-def test_legacy_reviews_are_mounted_read_only_for_briefings(ee_host, monkeypatch):
+def test_legacy_reviews_are_never_mounted(ee_host, monkeypatch):
     legacy = ee_host / "reviews"
     (legacy / "org" / "repo").mkdir(parents=True)
     seen = _run_ee_review(ee_host, monkeypatch)
     extras = seen["extras"]
     reviews = (ee_host / ".local" / "share" / "ansible-plaibook" / "reviews").resolve()
     assert extras["review_output_base"] == str(reviews)
-    assert extras["review_default_output_base"] == str(reviews)
-    assert extras["review_legacy_output_base"] == str(legacy.resolve())
-    assert f"--co=--volume={legacy.resolve()}:{legacy.resolve()}:ro" in seen["command"]
+    assert extras["review_legacy_output_base"] == ""
+    assert not any(str(legacy) + ":" in part or str(legacy.resolve()) + ":" in part for part in seen["command"])
     assert f"--co=--volume={reviews}:{reviews}:rw" in seen["command"]
 
 
@@ -487,35 +468,22 @@ def test_explicit_output_base_does_not_read_legacy_reviews(ee_host, monkeypatch,
 
 
 @pytest.mark.parametrize("where", ["extra", "vars"])
-def test_an_empty_legacy_setting_turns_the_mount_off(ee_host, monkeypatch, where):
-    (ee_host / "reviews").mkdir()
-    extra = ("-e", "review_legacy_output_base=") if where == "extra" else ()
+def test_a_set_legacy_directory_is_ignored_with_a_warning(ee_host, monkeypatch, tmp_path, capsys, where):
+    other = tmp_path / "older-reviews"
+    other.mkdir()
+    extra = ("-e", f"review_legacy_output_base={other}") if where == "extra" else ()
     if where == "vars":
         config = ee_host / ".config" / "ansible-plaibook"
         config.mkdir(parents=True)
-        (config / "vars.yml").write_text("review_legacy_output_base: ''\n", encoding="utf-8")
+        (config / "vars.yml").write_text(f"review_legacy_output_base: {other}\n", encoding="utf-8")
     seen = _run_ee_review(ee_host, monkeypatch, *extra)
     assert seen["extras"]["review_legacy_output_base"] == ""
-    assert not any(str(ee_host / "reviews") + ":" in part for part in seen["command"])
+    assert not any(str(other.resolve()) + ":" in part for part in seen["command"])
+    assert "review_legacy_output_base is ignored with --ee" in capsys.readouterr().err
 
 
-def test_a_named_legacy_directory_is_the_one_mounted(ee_host, monkeypatch, tmp_path):
+def test_no_legacy_warning_by_default(ee_host, monkeypatch, capsys):
     (ee_host / "reviews").mkdir()
-    other = tmp_path / "older-reviews"
-    other.mkdir()
-    seen = _run_ee_review(ee_host, monkeypatch, "-e", f"review_legacy_output_base={other}")
-    assert seen["extras"]["review_legacy_output_base"] == str(other.resolve())
-    assert f"--co=--volume={other.resolve()}:{other.resolve()}:ro" in seen["command"]
-
-
-def test_a_named_legacy_directory_that_is_missing_is_reported(ee_host, monkeypatch, tmp_path, capsys):
-    missing = tmp_path / "no-such-reviews"
-    seen = _run_ee_review(ee_host, monkeypatch, "-e", f"review_legacy_output_base={missing}")
-    assert not any(str(missing) + ":" in part for part in seen["command"])
-    assert f"review_legacy_output_base {missing} is not mounted: it is not a directory" in capsys.readouterr().err
-
-
-def test_a_missing_default_legacy_directory_is_quiet(ee_host, monkeypatch, capsys):
     _run_ee_review(ee_host, monkeypatch)
     assert "review_legacy_output_base" not in capsys.readouterr().err
 

@@ -1024,30 +1024,16 @@ def _cmd_review_ee(args: argparse.Namespace, root: Path, run_id: str, extras: di
         extras.get("review_output_base") or operator_vars.get("review_output_base"),
         default_reviews,
     ).resolve()
-    # The container's HOME is not yours, so the role cannot find the old
-    # ~/reviews by itself. Mount it read-only while it exists, by the same
-    # rule briefing.yml uses outside the container: review_output_base
-    # resolves to the default path, and review_legacy_output_base is not
-    # set to ''. A set review_legacy_output_base names the directory to use.
-    legacy_reviews: Path | None = None
+    # Reports from before the XDG data directory (~/reviews) are not mounted:
+    # the container would see every repo's old reports. Reports moved into
+    # the data directory are mounted, and the briefing reads them there.
     legacy_setting = extras.get("review_legacy_output_base", operator_vars.get("review_legacy_output_base"))
-    legacy_opted_out = legacy_setting is not None and not str(legacy_setting).strip()
-    if reviews_root == default_reviews.resolve() and not legacy_opted_out:
-        candidate = _host_path_var(legacy_setting, paths.legacy_reviews_dir())
-        if candidate.is_dir() and not candidate.is_symlink() and candidate.resolve() != reviews_root:
-            legacy_reviews = candidate.resolve()
-    if legacy_setting is not None and not legacy_opted_out and legacy_reviews is None:
-        # The default ~/reviews being absent is normal; a path you named is not.
-        named = _host_path_var(legacy_setting, paths.legacy_reviews_dir())
-        if reviews_root != default_reviews.resolve():
-            reason = "review_output_base is not the default"
-        elif named.is_symlink():
-            reason = "it is a symlink"
-        elif not named.is_dir():
-            reason = "it is not a directory"
-        else:
-            reason = "it is the reports directory itself"
-        print(f"review_legacy_output_base {named} is not mounted: {reason}.", file=sys.stderr)
+    if legacy_setting is not None and str(legacy_setting).strip():
+        print(
+            "review_legacy_output_base is ignored with --ee: old reports outside the data directory "
+            "are not mounted into the container.",
+            file=sys.stderr,
+        )
     ledger_dir = _host_path_var(
         extras.get("review_run_ledger_dir")
         or operator_vars.get("review_run_ledger_dir")
@@ -1082,8 +1068,8 @@ def _cmd_review_ee(args: argparse.Namespace, root: Path, run_id: str, extras: di
             "review_runtime_from_image": True,
             "ansible_python_interpreter": ee.IMAGE_PYTHON,
             "review_output_base": str(reviews_root),
-            "review_default_output_base": str(reviews_root if legacy_reviews else default_reviews),
-            "review_legacy_output_base": str(legacy_reviews) if legacy_reviews else "",
+            "review_default_output_base": str(default_reviews),
+            "review_legacy_output_base": "",
             "review_run_ledger_dir": str(run_dirs.ledger),
             "review_run_ledger_host": ledger_name,
         }
@@ -1106,7 +1092,6 @@ def _cmd_review_ee(args: argparse.Namespace, root: Path, run_id: str, extras: di
                 playbook_root=mount_root,
                 package_dir=package_dir,
                 reviews_root=reviews_root,
-                legacy_reviews_root=legacy_reviews,
                 extra_vars=extras,
                 credentials=credentials,
                 options=options,
@@ -1132,7 +1117,6 @@ def _cmd_review_ee(args: argparse.Namespace, root: Path, run_id: str, extras: di
                 reviews_root=reviews_root,
                 ledger_dir=ledger_dir,
                 ledger_name=ledger_name,
-                legacy_reviews_root=legacy_reviews,
             )
 
         return _run_and_report(

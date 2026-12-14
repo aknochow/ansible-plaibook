@@ -74,7 +74,7 @@ plaibook follows the XDG Base Directory spec, on macOS too. An XDG variable that
 | Variable | Default | Purpose |
 |---|---|---|
 | `review_output_base` | `$XDG_DATA_HOME/ansible-plaibook/reviews` (`~/.local/share/ansible-plaibook/reviews`) | Reports: one directory per target, then one per review, with `findings.md` and `summary.json`. The next round's briefing and the same-commit fast path read the latest one. |
-| `review_legacy_output_base` | `~/reviews` | Where reports went before 0.1.37. While `review_output_base` is the default directory and has no prior review for a target, the briefing reads that target's latest review from here. A `review_output_base` set to any other directory never reads it. `''` turns it off, including when `review_output_base` is set to the default path. |
+| `review_legacy_output_base` | `~/reviews` | Where reports went before 0.1.37. While `review_output_base` is the default directory and has no prior review for a target, the briefing reads that target's latest review from here. A `review_output_base` set to any other directory never reads it. `''` turns it off, including when `review_output_base` is set to the default path. `plai review --ee` never reads it, because the container would see every repository's old reports. |
 | `review_run_ledger_dir` | `ANSIBLE_REVIEW_RUN_LEDGER_DIR`, then `$XDG_DATA_HOME/ansible-plaibook/ledger` | One `<host>.jsonl` per machine, one line per run. It was in `~/.cache/ansible-plaibook/ledger` before 0.1.37; new lines go to the new directory. |
 | `review_write_artifact` | `false` | Also writes the report to `artifacts/` in the reviewed checkout, for a CI job that uploads files from its workspace. Off by default, so a local review leaves no files in the repository. |
 

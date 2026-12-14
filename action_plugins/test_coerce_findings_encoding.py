@@ -49,6 +49,30 @@ def test_empty_list_passes_through_unchanged():
     assert coerce_findings_encoding([], "Security lens") == []
 
 
+def test_model_stamp_tags_each_finding_without_mutating_the_input():
+    source = [dict(finding) for finding in REAL_SONNET_NATIVE_LIST_FINDINGS]
+    result = coerce_findings_encoding(source, "Security lens", model="gpt-6-luna")
+    assert all(finding["model"] == "gpt-6-luna" for finding in result)
+    # Stamps a copy, never the caller's dicts.
+    assert all("model" not in finding for finding in source)
+
+
+def test_model_stamp_overwrites_a_model_echoed_by_the_model_itself():
+    findings = [{"file": "app.py", "line": 1, "severity": "Minor", "evidence": "x", "model": "i-claim-to-be-claude"}]
+    result = coerce_findings_encoding(findings, "Review lens", model="gpt-6-luna")
+    assert result[0]["model"] == "gpt-6-luna"
+
+
+def test_model_stamp_empty_string_leaves_findings_alone():
+    result = coerce_findings_encoding(REAL_SONNET_NATIVE_LIST_FINDINGS, "Security lens", model="")
+    assert result == REAL_SONNET_NATIVE_LIST_FINDINGS
+
+
+def test_model_stamp_applies_to_string_decoded_findings_too():
+    result = coerce_findings_encoding(REAL_SONNET_STRING_ENCODED_FINDINGS, "Security lens", model="grok-4.7")
+    assert result[0]["model"] == "grok-4.7"
+
+
 def test_real_sonnet_string_encoded_findings_are_decoded():
     result = coerce_findings_encoding(REAL_SONNET_STRING_ENCODED_FINDINGS, "Security lens")
     assert isinstance(result, list)

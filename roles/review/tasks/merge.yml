@@ -23,14 +23,22 @@
   coerce_findings_encoding:
     value: "{{ security_result.structured.findings | default([]) }}"
     label: "Security lens"
+    model: "{{ security_result.resolved_model | default('') }}"
   register: security_findings_coerce_result
 
 - name: Coerce the Review agent's findings to a real list, tolerating a JSON-encoded string
   coerce_findings_encoding:
     value: "{{ review_result.structured.findings | default([]) }}"
     label: "Review lens"
+    model: "{{ review_result.resolved_model | default('') }}"
   register: review_findings_coerce_result
 
+# The coerce tasks above stamp each finding with the runtime-resolved
+# model of the lens that produced it (per-finding `model` field). It
+# travels through dedup (dedupe_findings keeps whole dicts) into
+# summary.json, so consumers can attribute each finding to the model
+# that reported it; under a multi-model lens dispatch (review_lens_models)
+# this is the record of which model found what.
 - name: Combine findings from both agents
   ansible.builtin.set_fact:
     combined_findings: "{{ security_findings_coerce_result.findings + review_findings_coerce_result.findings }}"
