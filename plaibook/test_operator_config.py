@@ -54,8 +54,8 @@ def test_set_keeps_other_settings_and_the_file_mode(vars_file):
 @pytest.mark.parametrize(
     ("key", "value", "message"),
     [
-        ("agent_family", "cursor", "removed"),
-        ("agent_family", "nope", "unknown provider"),
+        ("agent_family", "cursor", "agent_family must be one of"),
+        ("agent_family", "nope", "agent_family must be one of"),
         ("review_log_retention_days", "-1", "review_log_retention_days"),
         ("OPENAI_API_KEY", "x", "secret"),
         ("github_token", "x", "secret"),
@@ -272,3 +272,52 @@ def test_a_broken_settings_list_is_an_error_not_a_silent_fallback(vars_file, mon
         assert "settings list" in capsys.readouterr().err
     finally:
         operator_config.known_settings.cache_clear()
+
+
+def test_a_rejected_agent_family_is_not_echoed(vars_file, capsys):
+    assert main(["config", "set", "agent_family", "sk-NOTAPROVIDER"]) == 2
+    assert "sk-NOTAPROVIDER" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("defaults", "review"),
+    [("- a\n- b\n", "- hosts: localhost\n"), ("a: 1\n", "hosts: localhost\n")],
+)
+def test_a_settings_list_of_the_wrong_shape_is_an_error(vars_file, monkeypatch, tmp_path, capsys, defaults, review):
+    from plaibook import operator_config
+
+    root = tmp_path / "tree"
+    (root / "roles" / "review" / "defaults").mkdir(parents=True)
+    (root / "roles" / "review" / "defaults" / "main.yml").write_text(defaults, encoding="utf-8")
+    (root / "review.yml").write_text(review, encoding="utf-8")
+    monkeypatch.setattr("plaibook.playbook.find_playbook_root", lambda *a, **k: root)
+    operator_config.known_settings.cache_clear()
+    try:
+        assert main(["config", "set", "agent_family", "openai"]) == 2
+        assert "settings list" in capsys.readouterr().err
+    finally:
+        operator_config.known_settings.cache_clear()
+
+
+def test_concurrent_changes_are_not_lost(vars_file):
+    import threading
+
+    from plaibook import operator_config
+
+    names = ["review_extra_notes", "review_output_base", "agent_family", "review_log_retention_days"]
+    values = ["note", "/tmp/out", "openai", "9"]
+    errors = []
+
+    def change(key, value):
+        try:
+            operator_config.set_value(key, value)
+        except Exception as exc:  # pragma: no cover - reported below
+            errors.append(exc)
+
+    threads = [threading.Thread(target=change, args=pair) for pair in zip(names, values)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert errors == []
+    assert set(_read(vars_file)) == set(names)

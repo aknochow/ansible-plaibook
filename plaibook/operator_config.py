@@ -18,17 +18,19 @@ secret-looking name. Writing the file drops YAML comments.
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import functools
 import json
 import os
 import re
 import tempfile
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Iterator, Mapping
 
 import yaml
 
-from plaibook.config import FAMILIES, ConfigError, is_secret_name, load_vars, unknown_provider_message, vars_path
+from plaibook.config import FAMILIES, ConfigError, is_secret_name, load_vars, vars_path
 
 # Settings that take one value; add would turn them into a list.
 SINGLE_VALUE = frozenset({"agent_family", "review_log_retention_days", "plai_skill", "review_output_base"})
@@ -64,7 +66,8 @@ def parse_value(text: str) -> Any:
 
 def validate(key: str, value: Any) -> None:
     if key == "agent_family" and value not in FAMILIES:
-        raise ConfigError(unknown_provider_message(value))
+        # The rejected value is not repeated: it may be a mistyped credential.
+        raise ConfigError(f"agent_family must be one of: {', '.join(FAMILIES)}.")
     if key == "review_log_retention_days":
         from plaibook.retention import retention_days
 
@@ -108,9 +111,13 @@ def known_settings() -> frozenset[str]:
         return _SHOWN_KEYS
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         raise ConfigError(f"cannot read plaibook's own settings list: {exc}") from exc
-    if isinstance(defaults, dict):
-        names.update(str(key) for key in defaults)
-    for play in plays if isinstance(plays, list) else []:
+    if not isinstance(defaults, dict) or not isinstance(plays, list):
+        raise ConfigError(
+            "cannot read plaibook's own settings list: the review role defaults must be a mapping "
+            "and review.yml a list of plays."
+        )
+    names.update(str(key) for key in defaults)
+    for play in plays:
         play_vars = play.get("vars") if isinstance(play, dict) else None
         if isinstance(play_vars, dict):
             names.update(str(key) for key in play_vars)
@@ -198,15 +205,33 @@ def check_known(key: str) -> None:
         )
 
 
+@contextlib.contextmanager
+def _locked(env: Mapping[str, str] | None) -> Iterator[None]:
+    """Hold vars.yml.lock for one whole read-modify-write, so two plai config runs do not lose a change."""
+    target = Path(os.path.realpath(vars_path(env=env)))
+    lock = target.with_name(target.name + ".lock")
+    try:
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0), 0o600)
+    except OSError as exc:
+        raise ConfigError(f"cannot lock {lock}: {exc}") from exc
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 def set_value(key: str, text: str, *, env: Mapping[str, str] | None = None) -> tuple[Path, Any]:
     check_key(key)
     check_not_secret(key)
     check_known(key)
     value = parse_value(text)
     validate(key, value)
-    settings = load_vars(env=env)
-    settings[key] = value
-    return write_vars(settings, env=env), value
+    with _locked(env):
+        settings = load_vars(env=env)
+        settings[key] = value
+        return write_vars(settings, env=env), value
 
 
 def _same(left: Any, right: Any) -> bool:
@@ -222,31 +247,33 @@ def add_value(key: str, text: str, *, env: Mapping[str, str] | None = None) -> t
     if key in SINGLE_VALUE:
         raise ConfigError(f"{key} takes one value. Use plai config set {key} VALUE.")
     value = parse_value(text)
-    settings = load_vars(env=env)
-    current = settings.get(key, [])
-    if not isinstance(current, list):
-        raise ConfigError(f"{key} is {type(current).__name__}, not a list. Use plai config set {key} VALUE.")
-    if any(_same(item, value) for item in current):
-        return vars_path(env=env), current, False
-    settings[key] = [*current, value]
-    return write_vars(settings, env=env), settings[key], True
+    with _locked(env):
+        settings = load_vars(env=env)
+        current = settings.get(key, [])
+        if not isinstance(current, list):
+            raise ConfigError(f"{key} is {type(current).__name__}, not a list. Use plai config set {key} VALUE.")
+        if any(_same(item, value) for item in current):
+            return vars_path(env=env), current, False
+        settings[key] = [*current, value]
+        return write_vars(settings, env=env), settings[key], True
 
 
 def remove_value(key: str, text: str | None = None, *, env: Mapping[str, str] | None = None) -> tuple[Path, bool]:
     """Unset KEY, or remove one item from a list setting. Returns the path and whether it changed."""
     check_key(key)
-    settings = load_vars(env=env)
-    if key not in settings:
-        return vars_path(env=env), False
-    if text is None:
-        del settings[key]
+    with _locked(env):
+        settings = load_vars(env=env)
+        if key not in settings:
+            return vars_path(env=env), False
+        if text is None:
+            del settings[key]
+            return write_vars(settings, env=env), True
+        current = settings[key]
+        if not isinstance(current, list):
+            raise ConfigError(f"{key} is not a list. plai config remove {key} unsets it.")
+        value = parse_value(text)
+        if not any(_same(item, value) for item in current):
+            return vars_path(env=env), False
+        position = next(index for index, item in enumerate(current) if _same(item, value))
+        settings[key] = current[:position] + current[position + 1 :]
         return write_vars(settings, env=env), True
-    current = settings[key]
-    if not isinstance(current, list):
-        raise ConfigError(f"{key} is not a list. plai config remove {key} unsets it.")
-    value = parse_value(text)
-    if not any(_same(item, value) for item in current):
-        return vars_path(env=env), False
-    position = next(index for index, item in enumerate(current) if _same(item, value))
-    settings[key] = current[:position] + current[position + 1 :]
-    return write_vars(settings, env=env), True
