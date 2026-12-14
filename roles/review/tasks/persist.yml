@@ -161,6 +161,18 @@
     target: "{{ review_org_repo + '#' + review_number }}"
   register: _stage_models_result
 
+# A dispatch label outside the stage map means its model is absent from
+# the models lists -- reported loudly rather than silently omitted (the
+# footer still shows it bare via the flat models union). Normally empty.
+- name: Warn if any agent call's dispatch label has no stage mapping
+  when: _stage_models_result.unmapped_labels | default([]) | length > 0
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: agent calls with dispatch labels this pipeline does not map
+      to a review stage; their models are NOT in summary.json's models lists:
+      {{ _stage_models_result.unmapped_labels | join(', ') }}. Add the label to
+      stage_models.py's stage map if it belongs to a stage.
+
 - name: Render the structured summary content
   vars:
     _active_findings: "{{ deduped_findings | default([]) | rejectattr('evidence_status', 'equalto', 'refuted') | list }}"

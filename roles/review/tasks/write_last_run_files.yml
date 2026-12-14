@@ -37,6 +37,18 @@
     pipeline_agent_calls: "{{ pipeline_agent_calls | default([]) }}"
   register: _last_run_stage_models_result
 
+# Same warning as persist.yml's, whole-run rather than per-target: an
+# unmapped dispatch label must not silently shrink the footer's stage
+# attribution. Normally empty.
+- name: Warn if any agent call's dispatch label has no stage mapping
+  when: _last_run_stage_models_result.unmapped_labels | default([]) | length > 0
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: agent calls with dispatch labels this pipeline does not map
+      to a review stage; their models are NOT in models_by_stage:
+      {{ _last_run_stage_models_result.unmapped_labels | join(', ') }}. Add the
+      label to stage_models.py's stage map if it belongs to a stage.
+
 # Compute content once so fixed and run-scoped copies stay byte-identical.
 - name: Render the last-run summary content
   ansible.builtin.set_fact:
