@@ -490,7 +490,7 @@ def ledger_host(env: Mapping[str, str] | None = None) -> str:
     with anything outside ``[a-z0-9_.-]`` replaced by ``-``.
     """
     environ = os.environ if env is None else env
-    name = (environ.get("ANSIBLE_REVIEW_RUN_LEDGER_HOST") or "").strip() or socket.gethostname().split(".")[0]
+    name = environ.get("ANSIBLE_REVIEW_RUN_LEDGER_HOST") or socket.gethostname().split(".")[0]
     return _HOST_CHARS.sub("-", name.lower()) or "localhost"
 
 

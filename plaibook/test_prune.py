@@ -260,6 +260,7 @@ def test_a_busy_lock_is_reported_before_any_removing_line(home, capsys):
         ({}, "Laptop.example.com", "laptop"),
         ({}, "café", "caf-"),
         ({}, "", "localhost"),
+        ({"ANSIBLE_REVIEW_RUN_LEDGER_HOST": " box "}, "ignored", "-box-"),
     ],
 )
 def test_ledger_host_follows_the_playbook_rule(monkeypatch, env, hostname, expected):
