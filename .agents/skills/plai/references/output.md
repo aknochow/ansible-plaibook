@@ -37,6 +37,7 @@ Each entry in `targets`:
 | `verdict` | See "Verdicts" below. |
 | `score`, `score_overall` | 0 to 100. |
 | `scores` | Per lens: `functionality`, `security`, `quality`. |
+| `models` | Models each stage actually ran on: `lens`, `verify`, `explore` lists, plus `agent` (the requested model). An empty stage list means that stage did not run. |
 | `findings_count` | `critical`, `major`, `minor`, `nit`. |
 | `findings` | The findings. See below. |
 | `cache_hit` | `true`: an earlier result for the same commit was replayed. No model ran. |
@@ -53,6 +54,7 @@ Each finding:
 | `severity` | `Critical`, `Major`, `Minor` or `Nit`. |
 | `file`, `line`, `start_line` | Location. |
 | `lens` | Which reviewer found it. |
+| `model` | The model that reported this finding. |
 | `description` | What is wrong. |
 | `evidence` | Code or text the finding is based on. |
 | `fix` | Suggested change. |

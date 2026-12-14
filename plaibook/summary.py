@@ -403,19 +403,66 @@ def _short_why(text: str, limit: int = 200) -> str:
 
 
 def _provider_line(document: dict[str, Any]) -> str:
-    """Name the family, collection, models, and effort this run used."""
+    """Name the family, collection, models, and effort this run used.
+
+    With per-stage attribution (last_run's models_by_stage), the models
+    segment reads, e.g., ``lens/explore gpt-6-luna, verify claude-haiku-4-5``
+    -- stages sharing a model collapse into one slash-joined group, and
+    when every stage used the same model the segment is bare model name,
+    byte-identical to the pre-attribution footer (backwards-compat bar
+    for older last_run documents without the key, and for the
+    all-models-equal case). A last_run lacking models_by_stage (written
+    before this field existed) keeps rendering its flat models list
+    unchanged.
+    """
     parts: list[str] = []
     family = document.get("agent_family")
     if family and family != "unknown":
         parts.append(sanitize_display_line(family))
     if document.get("collection"):
         parts.append(sanitize_display_line(document["collection"]))
-    models = document.get("models")
-    if isinstance(models, list) and models:
-        parts.append(", ".join(sanitize_display_line(model) for model in models))
+    stage_models = _stage_models_text(document)
+    if stage_models:
+        parts.append(stage_models)
     if document.get("effort"):
         parts.append(f"effort {sanitize_display_line(document['effort'])}")
     return f"  provider: {' · '.join(parts)}" if parts else ""
+
+
+_STAGE_ORDER = ("lens", "verify", "explore")
+
+
+def _stage_models_text(document: dict[str, Any]) -> str:
+    """The models segment: per-stage when models_by_stage is present, flat otherwise."""
+    by_stage = document.get("models_by_stage")
+    if not isinstance(by_stage, dict):
+        by_stage = {}
+    stages = [
+        (stage, by_stage.get(stage))
+        for stage in _STAGE_ORDER
+        if isinstance(by_stage.get(stage), list) and by_stage.get(stage)
+    ]
+    if not stages:
+        # Fall back to the flat unique-models list (pre-attribution
+        # last_run documents), or nothing at all when neither exists.
+        models = document.get("models")
+        if isinstance(models, list) and models:
+            return ", ".join(sanitize_display_line(model) for model in models)
+        return ""
+    distinct = []
+    for _stage, models in stages:
+        for model in models:
+            if model not in distinct:
+                distinct.append(model)
+    if len(distinct) == 1:
+        # Every stage used the same model: bare name, byte-identical to
+        # the flat footer so identical configurations render unchanged.
+        return sanitize_display_line(distinct[0])
+    groups: list[str] = []
+    for model in distinct:
+        names = [stage for stage, models in stages if model in models]
+        groups.append(f"{'/'.join(names)} {sanitize_display_line(model)}")
+    return ", ".join(groups)
 
 
 def _cost_line(document: dict[str, Any]) -> str:

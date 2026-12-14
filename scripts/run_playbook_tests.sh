@@ -58,6 +58,7 @@ PLAYBOOKS=(
   "tests/test_resolve_target_pr_parsing.yml"
   "tests/test_sandbox_unreachable_teardown.yml"
   "tests/test_screen_diff_comments.yml"
+  "tests/test_summary_models_attribution.yml"
   "tests/test_verify_boolean_stringification_note.yml"
   "tests/test_verify_provider_failure.yml"
   "tests/test_verify_light_check.yml"

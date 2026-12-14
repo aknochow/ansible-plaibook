@@ -191,11 +191,26 @@ uses the CLI's default model for your plan.
 
 ## Check what a run used
 
-The review summary names the provider, collection, model, and effort:
+The review summary names the provider, collection, model, and effort.
+When every stage used the same model, the line shows that one model:
 
 ```text
 openai · aknochow.openai@3657a67 · gpt-6-luna · effort lens default, tools none · 5 agents · $0.0055
 ```
+
+When the stages used different models, each is named with its stage:
+
+```text
+openai · aknochow.openai@3657a67 · lens/explore gpt-6-luna, verify claude-haiku-4-5 · effort lens default, tools none
+```
+
+Stages that share a model collapse into one slash-joined group
+(`lens/explore` above). An empty stage list means that stage did not
+run. These are the models the provider actually served, read back from
+the run's own dispatch record, not the configured aliases.
+`summary.json` carries the same attribution in its `models` key
+(`lens`, `verify`, `explore`, `agent`), and every finding in it carries
+a `model` field naming the model that reported it.
 
 `effort lens default` means no lens effort was sent. `tools none` is the
 effort explore and verify used. Every variable on this page, with its
