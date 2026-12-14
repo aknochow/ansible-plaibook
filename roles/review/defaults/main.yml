@@ -254,11 +254,23 @@ review_verify_openai_model: "{{ lookup('ansible.builtin.env', 'ANSIBLE_REVIEW_VE
 # findings are kept and the failure is recorded in
 # lens_model_failures in summary.json and last_run.json.
 review_lens_models: []
-# True when review_lens_models is a non-empty list. Kept as its own
-# computed default so merge.yml/persist.yml gates read one flag instead
-# of re-deriving it (and re-templating review_lens_models) at every
-# call site.
-review_multi_model_dispatch: "{{ review_lens_models | default([]) | length > 0 }}"
+# True when multi-model dispatch (or its validation) must run: a
+# nonempty list, or ANY value that is not a real list -- an empty
+# mapping or a scalar must be rejected loudly by lenses.yml's
+# validation, not silently treated as "unset". An actual empty list
+# (sequence, not string, not mapping, length 0) is the only
+# unset-equivalent, selecting single-model behavior. Kept as its own
+# computed default so merge.yml/persist.yml gates read one flag
+# instead of re-deriving it (and re-templating review_lens_models) at
+# every call site.
+review_multi_model_dispatch: >-
+  {{ review_lens_models is defined
+     and not (
+       review_lens_models is sequence
+       and review_lens_models is not string
+       and review_lens_models is not mapping
+       and review_lens_models | length == 0
+     ) }}
 review_openai_max_completion_tokens: "{{ lookup('ansible.builtin.env', 'ANSIBLE_REVIEW_OPENAI_MAX_COMPLETION_TOKENS') | default(32768, true) | int }}"
 # Optional explicit reasoning effort for the structured lens calls. Leave
 # this empty for the API default. gpt-5.6 is the exception: Chat Completions

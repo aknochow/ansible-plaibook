@@ -81,6 +81,42 @@
               {{ ansible_failed_result.msg | default('no failure at all') }}
             success_msg: "PASSED: mapping rejected before any dispatch."
 
+    - name: Empty mapping must be rejected (not silently treated as unset)
+      block:
+        - ansible.builtin.include_role:
+            name: review
+            tasks_from: lenses
+            public: true
+          vars:
+            review_lens_models: {}
+      rescue:
+        - name: Assert the rejection fired with the configuration error
+          ansible.builtin.assert:
+            that:
+              - "'review_lens_models must be a list of model id strings' in (ansible_failed_result.msg | default(''))"
+            fail_msg: >-
+              Empty mapping review_lens_models was not rejected loudly:
+              {{ ansible_failed_result.msg | default('no failure at all') }}
+            success_msg: "PASSED: empty mapping rejected, not silently ignored."
+
+    - name: Empty scalar string must be rejected (not silently treated as unset)
+      block:
+        - ansible.builtin.include_role:
+            name: review
+            tasks_from: lenses
+            public: true
+          vars:
+            review_lens_models: ""
+      rescue:
+        - name: Assert the rejection fired with the configuration error
+          ansible.builtin.assert:
+            that:
+              - "'review_lens_models must be a list of model id strings' in (ansible_failed_result.msg | default(''))"
+            fail_msg: >-
+              Empty string review_lens_models was not rejected loudly:
+              {{ ansible_failed_result.msg | default('no failure at all') }}
+            success_msg: "PASSED: empty string rejected, not silently ignored."
+
     - name: List containing a non-string entry must be rejected
       block:
         - ansible.builtin.include_role:
