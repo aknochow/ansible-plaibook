@@ -114,6 +114,15 @@
       until: _openai_lens_jobs.finished
       retries: "{{ ((openai_lens_async_seconds | int) / 5) | round(0, 'ceil') | int }}"
       delay: 5
+      # Never fail the play at the wait (same pattern as xAI's wait):
+      # a failed lens surfaces here as a finished-with-error result, and
+      # the per-lens asserts below fail loudly -- naming the lens and
+      # carrying the provider's own error text -- instead of an
+      # anonymous wait-task failure. This also lets the normalized
+      # result facts get built, so the multi-model wrapper
+      # (dispatch_lens_openai_multi.yml) can salvage the OTHER lens of
+      # a partially-failed model.
+      failed_when: false
   always:
     - name: "OpenAI: remove the lens job files"
       ansible.builtin.include_tasks: remove_async_lens_jobs.yml
@@ -127,25 +136,6 @@
   ansible.builtin.set_fact:
     _openai_security_raw: "{{ _openai_lens_jobs.results[0] }}"
     _openai_review_raw: "{{ _openai_lens_jobs.results[1] }}"
-
-- name: "OpenAI: fail loudly if the Security agent produced no structured output"
-  ansible.builtin.assert:
-    that:
-      - _openai_security_raw.structured is defined
-    fail_msg: >-
-      Security lens ({{ review_openai_model }}, agent_family=openai) produced no
-      .structured output despite response_format being set
-      (finish_reason={{ _openai_security_raw.finish_reason | default('unknown') }}).
-
-- name: "OpenAI: fail loudly if the Review agent produced no structured output"
-  ansible.builtin.assert:
-    that:
-      - _openai_review_raw.structured is defined
-    fail_msg: >-
-      Review lens ({{ review_openai_model }}, agent_family=openai) produced no
-      .structured output despite response_format being set
-      (finish_reason={{ _openai_review_raw.finish_reason | default('unknown') }}).
-
 - name: "OpenAI: build the normalized Security result"
   ansible.builtin.set_fact:
     security_result:
@@ -175,3 +165,31 @@
         cache_read_tokens: "{{ _openai_review_raw.usage.cached_tokens | default(0) | int }}"
         thinking_tokens: "{{ (_openai_review_raw.response | default({})) | openai_reasoning_tokens }}"
         total_tokens: "{{ _openai_review_raw.usage.total_tokens | default(0) | int }}"
+
+# The normalized results are built BEFORE the per-lens asserts on
+# purpose: the multi-model wrapper (dispatch_lens_openai_multi.yml)
+# salvages whichever lens of a partially-failed model DID produce
+# structured output, and that is only possible if the normalized result
+# facts exist when the asserts fire. Pure set_facts over
+# default()-guarded reads; building them early changes nothing on the
+# success path.
+- name: "OpenAI: fail loudly if the Security agent produced no structured output"
+  ansible.builtin.assert:
+    that:
+      - _openai_security_raw.structured is defined
+    fail_msg: >-
+      Security lens ({{ review_openai_model }}, agent_family=openai) produced no
+      .structured output despite response_format being set
+      (finish_reason={{ _openai_security_raw.finish_reason | default('unknown') }},
+      error={{ (_openai_security_raw.msg | default('')) | xai_provider_error_message }}).
+
+- name: "OpenAI: fail loudly if the Review agent produced no structured output"
+  ansible.builtin.assert:
+    that:
+      - _openai_review_raw.structured is defined
+    fail_msg: >-
+      Review lens ({{ review_openai_model }}, agent_family=openai) produced no
+      .structured output despite response_format being set
+      (finish_reason={{ _openai_review_raw.finish_reason | default('unknown') }},
+      error={{ (_openai_review_raw.msg | default('')) | xai_provider_error_message }}).
+

@@ -337,3 +337,18 @@ def test_title_key_unset_keeps_the_two_pass_behavior_byte_for_byte():
     assert with_title_off == legacy_call
     # And the evidence pass still collapses same-evidence findings here.
     assert len(with_title_off) == 1
+
+
+def test_normalize_title_maps_every_missing_flavor_to_one_constant():
+    from dedupe_findings import _normalize_title
+
+    assert _normalize_title(None) == "no-title"
+    assert _normalize_title("") == "no-title"
+    assert _normalize_title("   ") == "no-title"
+    assert _normalize_title("  Missing  description ") == "missing description"
+    # null vs empty descriptions at the same file:line still merge.
+    findings = [
+        _multi_model_finding(file="t.py", line= 1, severity="Minor", description=None),
+        _multi_model_finding(file="t.py", line= 1, severity="Nit", description=""),
+    ]
+    assert len(dedupe_findings(findings, SEVERITY_POINTS, title_in_key=True)) == 1

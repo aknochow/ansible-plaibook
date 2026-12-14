@@ -136,11 +136,12 @@ def _normalize_title(text: object) -> str:
     by two models still groups. Two models reporting genuinely
     different issues at the same file:line get different keys and both
     survive, which is the union policy. A missing description
-    normalizes to the same constant for every finding, so
+    normalizes to the same constant ("no-title") for every finding,
+    whether the value is missing (None), null, or empty, so
     description-less findings keep the plain file:line behavior within
     the extended key.
     """
-    return " ".join(str(text).casefold().split()) or "no-title"
+    return " ".join(str(text or "").casefold().split()) or "no-title"
 
 
 def dedupe_findings(

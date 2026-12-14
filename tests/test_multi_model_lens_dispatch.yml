@@ -56,12 +56,14 @@
       +        return True
       diff --git a/query.py b/query.py
       +q = "SELECT"
-    # Three models: two succeed with different findings, one fails both
-    # lenses to exercise the rescue path.
+    # Four models: two succeed with different findings, one fails both
+    # lenses, and one fails only the Review lens (Security's findings
+    # must be salvaged) -- exercising both rescue paths.
     review_lens_models:
       - stub-model-a
       - stub-model-b
       - stub-model-c-fails
+      - stub-model-d-review-fails
     _stub_usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120, cached_tokens: 0 }
     _stub_payload:
       security_review_findings@stub-model-a:
@@ -146,6 +148,30 @@
       code_review_findings@stub-model-c-fails:
         failed: true
         msg: stubbed provider failure for stub-model-c-fails
+      # Security lens succeeds, Review lens fails: rescue must salvage
+      # the Security finding and record the Review-lens failure.
+      security_review_findings@stub-model-d-review-fails:
+        structured:
+          prompt_nonce: stub
+          scores: { security: 80 }
+          findings:
+            - lens: Security
+              file: auth.py
+              line: 50
+              severity: Critical
+              description: Second token check missing
+              evidence: "return True"
+              confidence: HIGH
+              fix: "Validate the token"
+              replacement: "    if not token:
+        return False"
+              start_line: 49
+        finish_reason: stop
+        response: { model: stub-model-d-review-fails }
+        usage: "{{ _stub_usage }}"
+      code_review_findings@stub-model-d-review-fails:
+        failed: true
+        msg: stubbed review-lens failure for stub-model-d-review-fails
 
   tasks:
     - name: Refuse to run without the stub file path
@@ -182,22 +208,23 @@
         tasks_from: lenses
         public: true
 
-    - name: Assert the multi-model dispatch accumulated per-model results and a visible failure
+    - name: Assert the multi-model dispatch accumulated per-model results and visible failures
       ansible.builtin.assert:
         that:
-          - security_results | length == 2
+          - security_results | length == 3
           - review_results | length == 2
-          - review_lens_model_failures | length == 1
-          - review_lens_model_failures[0].model == 'stub-model-c-fails'
-          - pipeline_agent_calls | selectattr('lens', 'equalto', 'security') | list | length == 2
+          - review_lens_model_failures | length == 2
+          - review_lens_model_failures | selectattr('model', 'equalto', 'stub-model-c-fails') | map(attribute='lens') | list == ['both']
+          - review_lens_model_failures | selectattr('model', 'equalto', 'stub-model-d-review-fails') | map(attribute='lens') | list == ['review']
+          - pipeline_agent_calls | selectattr('lens', 'equalto', 'security') | list | length == 3
           - pipeline_agent_calls | selectattr('lens', 'equalto', 'review') | list | length == 2
-          - pipeline_agent_calls | map(attribute='model') | unique | list | length == 2
+          - pipeline_agent_calls | map(attribute='model') | unique | list | length == 3
         fail_msg: >-
           Multi-model dispatch failed: security_results={{ security_results | length }},
           review_results={{ review_results | length }},
           failures={{ review_lens_model_failures | to_json }},
           calls={{ pipeline_agent_calls | to_json }}
-        success_msg: "PASSED: 2 models produced results, 1 failed visibly, 4 agent calls recorded."
+        success_msg: "PASSED: 3 security results (1 salvaged), 2 review results, 2 visible failures (both/review), 5 agent calls recorded."
 
     - name: Run the real merge.yml over the accumulated results
       ansible.builtin.include_role:
@@ -209,12 +236,14 @@
       ansible.builtin.assert:
         that:
           # Union: both auth.py:42 findings (different issues) survive.
-          - deduped_findings | selectattr('file', 'equalto', 'auth.py') | list | length == 2
-          - deduped_findings | selectattr('file', 'equalto', 'auth.py') | map(attribute='model') | list | sort == ['stub-model-a', 'stub-model-b']
+          - deduped_findings | selectattr('file', 'equalto', 'auth.py') | selectattr('line', 'equalto', 42) | list | length == 2
+          - deduped_findings | selectattr('file', 'equalto', 'auth.py') | selectattr('line', 'equalto', 42) | map(attribute='model') | list | sort == ['stub-model-a', 'stub-model-b']
+          # The salvaged model-d Security finding survived its sibling lens failing.
+          - deduped_findings | selectattr('model', 'equalto', 'stub-model-d-review-fails') | list | length == 1
           # Same issue from both models collapses to one, keeping the Major.
           - deduped_findings | selectattr('file', 'equalto', 'query.py') | list | length == 1
           - deduped_findings | selectattr('file', 'equalto', 'query.py') | map(attribute='severity') | list == ['Major']
-          - deduped_findings | length == 3
+          - deduped_findings | length == 4
           - review_verdict == 'NEEDS_CHANGES'
         fail_msg: >-
           Union merge failed: {{ deduped_findings | to_json }}, verdict {{ review_verdict }}
@@ -238,12 +267,14 @@
     - name: Assert summary.json records models and failures
       ansible.builtin.assert:
         that:
-          - summary_data.models.lens == ['stub-model-a', 'stub-model-b']
-          - summary_data.lens_model_failures | length == 1
-          - summary_data.lens_model_failures[0].model == 'stub-model-c-fails'
-          - summary_data.findings | length == 3
+          - summary_data.models.lens == ['stub-model-a', 'stub-model-b', 'stub-model-d-review-fails']
+          - summary_data.lens_model_failures | length == 2
+          - summary_data.lens_model_failures | selectattr('model', 'equalto', 'stub-model-c-fails') | map(attribute='lens') | list == ['both']
+          - summary_data.lens_model_failures | selectattr('model', 'equalto', 'stub-model-d-review-fails') | map(attribute='lens') | list == ['review']
+          - summary_data.findings | length == 4
           - summary_data.findings | selectattr('model', 'equalto', 'stub-model-a') | list | length == 2
           - summary_data.findings | selectattr('model', 'equalto', 'stub-model-b') | list | length == 1
+          - summary_data.findings | selectattr('model', 'equalto', 'stub-model-d-review-fails') | list | length == 1
           - summary_data.verdict == 'NEEDS_CHANGES'
         fail_msg: >-
           summary.json multi-model fields wrong: models={{ summary_data.models | default('MISSING') }},

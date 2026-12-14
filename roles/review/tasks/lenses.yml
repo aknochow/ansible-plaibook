@@ -136,14 +136,20 @@
 # skips all of it -- the single-dispatch path below is byte-identical
 # to the pre-multi-model behavior.
 - name: Fail loudly if multi-model lenses are requested for a family that does not support them
-  when: review_multi_model_dispatch | bool and agent_family != 'openai'
+  when: review_multi_model_dispatch | bool
   ansible.builtin.assert:
     that:
       - agent_family == 'openai'
+      # A scalar here (e.g. `review_lens_models: grok-4.7` instead of a
+      # list) would otherwise loop over the string's characters and
+      # dispatch one lens pair per character against the live provider.
+      - review_lens_models is sequence
+      - review_lens_models is not string
     fail_msg: >-
-      review_lens_models is only implemented for agent_family=openai (got
-      '{{ agent_family }}'). Unset review_lens_models to use the family's
-      single-model dispatch.
+      review_lens_models must be a list of model ids for
+      agent_family=openai (got agent_family='{{ agent_family }}',
+      review_lens_models={{ review_lens_models | to_json }}). Unset
+      review_lens_models to use the family's single-model dispatch.
     success_msg: "Multi-model lens dispatch is supported for this family."
 
 - name: Reset per-target multi-model accumulators
@@ -166,17 +172,28 @@
   loop_control:
     loop_var: _multi_model_item
 
-- name: Fail loudly if every lens model failed
+- name: Fail loudly if any accumulated lens result is not valid structured output
   when: review_multi_model_dispatch | bool
   ansible.builtin.assert:
     that:
       - security_results | length > 0
       - review_results | length > 0
+      # Mirrors dispatch_lens_openai.yml's own per-lens assert
+      # (.structured is defined), which single-model mode enforces via
+      # the security_lens_valid/review_lens_valid asserts the
+      # multi-model path skips: the accumulated list must not carry a
+      # lens that "succeeded" at the task level with no structured
+      # output. A result like that cannot reach here (the dispatch
+      # assert fails the model's include, and the wrapper only
+      # accumulates results with structured output), so this failing
+      # means that contract regressed.
+      - security_results | selectattr('structured', 'undefined') | list | length == 0
+      - review_results | selectattr('structured', 'undefined') | list | length == 0
     fail_msg: >-
       All {{ review_lens_models | length }} configured lens model(s) failed
       ({{ review_lens_model_failures | map(attribute='model') | join(', ') }}).
       A run with zero lens results cannot be merged or scored.
-    success_msg: "At least one lens model produced results."
+    success_msg: "At least one lens model produced results, all with structured output."
 
 - name: Make lens model failures visible in the job output
   when: review_multi_model_dispatch | bool and review_lens_model_failures | length > 0

@@ -77,7 +77,20 @@ review_lens_models:
 
 A list may mix xAI grok models and hosted OpenAI models; each entry
 resolves its own base URL and API key the way `review_openai_model`
-does. Unset or empty means the single-model behavior, exactly.
+does — the key is chosen from the resolved endpoint's host, so an xAI
+credential is only ever sent to `api.x.ai`. Unset or empty means the
+single-model behavior, exactly.
+
+One limit: there is no per-entry endpoint. Each entry's base URL is
+its provider default (api.x.ai for grok models, api.openai.com for
+everything else) or, when `OPENAI_BASE_URL` (or
+`ANSIBLE_OPENAI_BASE_URL`) is set, that one URL for every entry. That
+covers a single server or router serving every model (LiteLLM, Ollama,
+vLLM); it does not cover different servers per model. Supporting
+per-entry endpoints (for example `{model: ..., base_url: ...,
+api_key_env: ...}`) is a planned follow-up. For a local server that
+needs no key, set `OPENAI_API_KEY` to any value — the entry otherwise
+fails for want of a key.
 
 Merging is **union + verify**: every finding survives dedup (keyed on
 file, line, and normalised description), and the verify stage re-checks
