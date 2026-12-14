@@ -26,6 +26,7 @@ import os
 import re
 import tempfile
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Iterator, Mapping
 
 import yaml
@@ -98,7 +99,7 @@ _DEFAULTS = Path("roles") / "review" / "defaults" / "main.yml"
 
 
 @functools.lru_cache(maxsize=1)
-def declared_settings() -> dict[str, Any]:
+def declared_settings() -> Mapping[str, Any]:
     """Settings plaibook defines and their defaults, from the role defaults and review.yml's play vars."""
     from plaibook.playbook import PLAYBOOK_NAME, PlaybookNotFoundError, find_playbook_root
 
@@ -121,8 +122,10 @@ def declared_settings() -> dict[str, Any]:
         play_vars = play.get("vars") if isinstance(play, dict) else None
         if isinstance(play_vars, dict):
             declared.update((str(key), value) for key, value in play_vars.items())
+    # Role defaults go last on purpose: they hold the typed value add_value checks,
+    # where a play var is often a template string.
     declared.update((str(key), value) for key, value in defaults.items())
-    return declared
+    return MappingProxyType(declared)
 
 
 def known_settings() -> frozenset[str]:

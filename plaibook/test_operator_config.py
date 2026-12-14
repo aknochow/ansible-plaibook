@@ -147,7 +147,8 @@ def test_a_broken_file_is_reported(vars_file, capsys):
      "api-key", "github.token", "my-token", "private.key",
      "auth-header",
      "aws_access_key_id", "ssh_passphrase", "authorization", "auth_header", "github_token_file", "token_value",
-     "session_id", "cookie", "GITLAB_TOKEN", "SSHKEY", "githubSSHKEY", "GITHUBTOKEN"],
+     "session_id", "cookie", "GITLAB_TOKEN", "SSHKEY", "githubSSHKEY", "GITHUBTOKEN", "GITHUBTOKENS",
+     "GITLABTOKENVALUE", "DEPLOYAUTHHEADER"],
 )
 def test_more_secret_names_are_hidden_and_refused(vars_file, capsys, name):
     vars_file.parent.mkdir(parents=True)

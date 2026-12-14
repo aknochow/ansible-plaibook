@@ -41,8 +41,8 @@ _CAMEL_SECRET = re.compile(
     r"[A-Za-z0-9](?:Token|Secret|Password|Passwd|Passphrase|Credential|Cookie|Session|Bearer|Auth"
     r"|Key)(?![a-z])"
 )
-# All-capitals names with no separator before the word: SSHKEY, GITHUBTOKEN.
-_UPPER_SECRET = re.compile(r"[A-Z0-9](?:TOKEN|KEYS?|AUTH)(?![A-Za-z0-9])")
+# All-capitals names with no separator before the word: SSHKEY, GITHUBTOKENS, DEPLOYAUTHHEADER.
+_UPPER_SECRET = re.compile(r"[A-Z0-9](?:TOKEN|KEY|AUTH)")
 # A bare "key" word: github_key, ssh-key, deploy.key.
 _KEY_WORD = re.compile(r"(?i)(?:^|[_.-])keys?(?:[_.-]|$)")
 
