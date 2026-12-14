@@ -995,6 +995,13 @@ def _cmd_review_ee(args: argparse.Namespace, root: Path, run_id: str, extras: di
     # Reports from before the XDG data directory (~/reviews) are not mounted:
     # the container would see every repo's old reports. Reports moved into
     # the data directory are mounted, and the briefing reads them there.
+    legacy_setting = extras.get("review_legacy_output_base", operator_vars.get("review_legacy_output_base"))
+    if legacy_setting is not None and str(legacy_setting).strip():
+        print(
+            "review_legacy_output_base is ignored with --ee: old reports outside the data directory "
+            "are not mounted into the container.",
+            file=sys.stderr,
+        )
     ledger_dir = _host_path_var(
         extras.get("review_run_ledger_dir")
         or operator_vars.get("review_run_ledger_dir")

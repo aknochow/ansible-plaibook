@@ -452,7 +452,7 @@ def test_legacy_reviews_are_never_mounted(ee_host, monkeypatch):
     reviews = (ee_host / ".local" / "share" / "ansible-plaibook" / "reviews").resolve()
     assert extras["review_output_base"] == str(reviews)
     assert extras["review_legacy_output_base"] == ""
-    assert not any(str(legacy) + ":" in part for part in seen["command"])
+    assert not any(str(legacy) + ":" in part or str(legacy.resolve()) + ":" in part for part in seen["command"])
     assert f"--co=--volume={reviews}:{reviews}:rw" in seen["command"]
 
 
@@ -468,16 +468,24 @@ def test_explicit_output_base_does_not_read_legacy_reviews(ee_host, monkeypatch,
 
 
 @pytest.mark.parametrize("where", ["extra", "vars"])
-def test_an_empty_legacy_setting_turns_the_mount_off(ee_host, monkeypatch, where):
-    (ee_host / "reviews").mkdir()
-    extra = ("-e", "review_legacy_output_base=") if where == "extra" else ()
+def test_a_set_legacy_directory_is_ignored_with_a_warning(ee_host, monkeypatch, tmp_path, capsys, where):
+    other = tmp_path / "older-reviews"
+    other.mkdir()
+    extra = ("-e", f"review_legacy_output_base={other}") if where == "extra" else ()
     if where == "vars":
         config = ee_host / ".config" / "ansible-plaibook"
         config.mkdir(parents=True)
-        (config / "vars.yml").write_text("review_legacy_output_base: ''\n", encoding="utf-8")
+        (config / "vars.yml").write_text(f"review_legacy_output_base: {other}\n", encoding="utf-8")
     seen = _run_ee_review(ee_host, monkeypatch, *extra)
     assert seen["extras"]["review_legacy_output_base"] == ""
-    assert not any(str(ee_host / "reviews") + ":" in part for part in seen["command"])
+    assert not any(str(other.resolve()) + ":" in part for part in seen["command"])
+    assert "review_legacy_output_base is ignored with --ee" in capsys.readouterr().err
+
+
+def test_no_legacy_warning_by_default(ee_host, monkeypatch, capsys):
+    (ee_host / "reviews").mkdir()
+    _run_ee_review(ee_host, monkeypatch)
+    assert "review_legacy_output_base" not in capsys.readouterr().err
 
 
 def test_ledger_lines_are_published_to_the_data_directory(ee_host, monkeypatch):
