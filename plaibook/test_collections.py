@@ -1186,3 +1186,10 @@ def test_unused_pin_sets_are_removed_after_a_month(tmp_path):
     _remove_unused_pin_sets(current)
     assert not old.exists() and current.exists() and recent.exists() and other.exists()
     assert linked.is_symlink()
+
+
+def test_requirements_digest_treats_a_directory_as_absent(tmp_path):
+    from plaibook.collections import REQUIREMENTS_NAME, requirements_digest
+
+    (tmp_path / REQUIREMENTS_NAME).mkdir()
+    assert requirements_digest(tmp_path) is None

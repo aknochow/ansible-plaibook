@@ -147,7 +147,7 @@ def requirements_digest(playbook_root: Path) -> str | None:
     requirements = Path(playbook_root) / REQUIREMENTS_NAME
     try:
         return hashlib.sha256(requirements.read_bytes()).hexdigest()
-    except (FileNotFoundError, NotADirectoryError):
+    except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
         return None
 
 
