@@ -190,6 +190,13 @@ def openai_is_xai_endpoint(base_url: str) -> bool:
     except ValueError:
         return False
     host = parsed.hostname
+    if host:
+        # A single terminal dot is a legal FQDN marker and DNS-equivalent:
+        # https://api.x.ai./v1 IS api.x.ai. Strip exactly one trailing
+        # dot (a double dot is malformed input, not a name to guess
+        # about) so the credential chain is never silently selected the
+        # wrong way around a formatting difference.
+        host = host[:-1] if host.endswith(".") else host
     return parsed.scheme.lower() == "https" and bool(host) and host.lower() == "api.x.ai"
 
 

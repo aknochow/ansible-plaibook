@@ -419,6 +419,7 @@ class TestOpenaiIsXaiEndpoint:
             "https://api.x.ai/v1",
             "https://api.x.ai",
             "https://api.x.ai:443/v1",
+            "https://api.x.ai./v1",  # terminal FQDN dot: DNS-equivalent
             "HTTPS://API.X.AI/v1",
             "https://api.x.ai/v1 ",
         ],
@@ -439,6 +440,7 @@ class TestOpenaiIsXaiEndpoint:
             "https://x.ai/v1",
             "http://api.x.ai/v1",  # cleartext: never send the key
             "HTTP://API.X.AI/v1",
+            "https://api.x.ai../v1",  # double dot is malformed, not a name to guess about
             "",
             None,
             "not a url",
