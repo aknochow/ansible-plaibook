@@ -14,7 +14,7 @@ import json
 import os
 import re
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 _GPT56 = re.compile(r"^gpt-5\.6(?:$|-)")
 _GPT6_LUNA = re.compile(r"^gpt-6-luna(?:$|-)")
@@ -171,6 +171,23 @@ def openai_tool_calls_with_input(tool_calls: list) -> list:
         args = call.get("args") or {}
         wrapped.append(dict(call, input=_copy_model_value(args, untag_type, wrap)))
     return wrapped
+
+
+def openai_is_xai_endpoint(base_url: str) -> bool:
+    """True only when the URL's actual host is exactly api.x.ai.
+
+    Credential-boundary check for the multi-model lens dispatch: a
+    prefix regex also matches attacker lookalikes
+    (https://api.x.ai.attacker.example) and is fooled by userinfo
+    (https://api.x.ai@evil.example, whose host is evil.example), so the
+    xAI key is only selected on the parsed hostname. urlsplit's
+    ``hostname`` lowercases and strips userinfo, port, and path.
+    """
+    try:
+        host = urlsplit(str(base_url or "").strip()).hostname
+    except ValueError:
+        return False
+    return bool(host) and host.lower() == "api.x.ai"
 
 
 def openai_lens_reasoning_effort(model: str, configured: str = "") -> str:
@@ -425,6 +442,7 @@ class FilterModule:
             "openai_tool_reasoning_effort": openai_tool_reasoning_effort,
             "openai_instruction_role": openai_instruction_role,
             "openai_reasoning_tokens": openai_reasoning_tokens,
+            "openai_is_xai_endpoint": openai_is_xai_endpoint,
             "xai_stop_reason": xai_stop_reason,
             "xai_lens_needs_transport_retry": xai_lens_needs_transport_retry,
             "xai_provider_error_message": xai_provider_error_message,

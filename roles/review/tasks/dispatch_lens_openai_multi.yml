@@ -41,12 +41,14 @@
              | default(lookup('ansible.builtin.env', 'ANSIBLE_OPENAI_BASE_URL'), true)
              | default('https://api.x.ai/v1' if (_multi_model_item is match('(?i)^grok')) else 'https://api.openai.com/v1', true) }}
         openai_base_url: "{{ _multi_entry_base_url }}"
-        # Key selection keyed on the RESOLVED endpoint's host, not on
-        # the model name or the presence of an override: an xAI
-        # credential is only sent when the request actually goes to
-        # api.x.ai (explicitly overridden to it or a grok entry with no
-        # override), and an OpenAI credential only when it does not --
-        # so a credential is never sent to a host that didn't issue it.
+        # Key selection keyed on the RESOLVED endpoint's host, via the
+        # openai_is_xai_endpoint filter (exact hostname match -- a
+        # prefix regex would also match lookalike hosts such as
+        # api.x.ai.attacker.example and userinfo URLs such as
+        # https://api.x.ai@evil.example, sending the xAI key to a host
+        # that didn't issue it). An xAI credential is only sent when the
+        # request actually goes to api.x.ai; an OpenAI credential only
+        # when it does not.
         # The empty string here is fine: the dispatch task applies
         # | default(omit, true) itself, so a missing key fails loudly
         # at the provider rather than leaking a wrong-provider key.
@@ -58,7 +60,7 @@
                lookup('ansible.builtin.env', 'XAI_API_KEY')
                | default(lookup('ansible.builtin.env', 'GROK_API_KEY'), true)
              )
-             if (_multi_entry_base_url is search('^https?://api\\.x\\.ai'))
+             if (_multi_entry_base_url | openai_is_xai_endpoint)
              else (
                lookup('ansible.builtin.env', 'OPENAI_API_KEY')
                | default(lookup('ansible.builtin.env', 'ANSIBLE_OPENAI_API_KEY'), true)

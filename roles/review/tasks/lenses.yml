@@ -141,12 +141,15 @@
     that:
       - agent_family == 'openai'
       # A scalar here (e.g. `review_lens_models: grok-4.7` instead of a
-      # list) would otherwise loop over the string's characters and
-      # dispatch one lens pair per character against the live provider.
-      - review_lens_models is sequence
-      - review_lens_models is not string
+      # list) would otherwise loop over the string's characters, and a
+      # mapping would loop over its KEYS -- either way dispatching
+      # nonsense as model ids against the live provider. Reject both up
+      # front; per-entry endpoints ({model, base_url, ...}) are a
+      # planned follow-up and will change this check deliberately.
+      - review_lens_models is not mapping
+      - review_lens_models | reject('string') | list | length == 0
     fail_msg: >-
-      review_lens_models must be a list of model ids for
+      review_lens_models must be a list of model id strings for
       agent_family=openai (got agent_family='{{ agent_family }}',
       review_lens_models={{ review_lens_models | to_json }}). Unset
       review_lens_models to use the family's single-model dispatch.

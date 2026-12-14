@@ -402,3 +402,47 @@ def test_failure_reason_reports_the_real_error():
     assert "RST_STREAM" in reason({"finished": 1, "failed": False, "msg": _RST_STREAM})
     assert "finish_reason=length" in reason({"finished": 1, "structured": None, "finish_reason": "length"})
     assert "wait budget" in reason({"finished": 0})
+
+
+class TestOpenaiIsXaiEndpoint:
+    """Exact-hostname credential boundary for the multi-model dispatch.
+
+    The Critical from #333's bot review: a prefix regex also matched
+    attacker lookalikes and userinfo URLs, sending the xAI key to a
+    host that didn't issue it. The predicate must match ONLY the parsed
+    hostname api.x.ai.
+    """
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://api.x.ai/v1",
+            "https://api.x.ai",
+            "https://api.x.ai:443/v1",
+            "HTTPS://API.X.AI/v1",
+            "https://api.x.ai/v1 ",
+        ],
+    )
+    def test_exact_host_matches(self, url):
+        from openai_conversation import openai_is_xai_endpoint
+
+        assert openai_is_xai_endpoint(url) is True
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://api.x.ai.attacker.example",  # lookalike suffix
+            "https://api.x.ai.example.com",
+            "https://api.x.ai@evil.example",  # userinfo: host is evil.example
+            "https://user:api.x.ai@evil.example/v1",
+            "https://notapi.x.ai/v1",
+            "https://x.ai/v1",
+            "",
+            None,
+            "not a url",
+        ],
+    )
+    def test_lookalikes_and_userinfo_do_not_match(self, url):
+        from openai_conversation import openai_is_xai_endpoint
+
+        assert openai_is_xai_endpoint(url) is False
