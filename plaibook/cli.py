@@ -1326,17 +1326,17 @@ def cmd_config(args: argparse.Namespace) -> int:
             if changed:
                 print(f"Saved {args.key} ({len(items)} item(s)) to {path}")
             else:
-                print(f"{args.key} already has {args.value}. Nothing changed.")
+                print(f"{args.key} already has that item. Nothing changed.")
             return 0
         if action == "remove":
             path, changed = operator_config.remove_value(args.key, args.value)
             if not changed:
-                what = f"{args.key} has no {args.value}" if args.value is not None else f"{args.key} is not set"
+                what = f"{args.key} has no such item" if args.value is not None else f"{args.key} is not set"
                 print(f"{what}. Nothing changed.")
             elif args.value is None:
                 print(f"Removed {args.key} from {path}")
             else:
-                print(f"Removed {args.value} from {args.key} in {path}")
+                print(f"Removed one item from {args.key} in {path}")
             return 0
     except ConfigError as exc:
         print(str(exc), file=sys.stderr)

@@ -18,6 +18,7 @@ secret-looking name. Writing the file drops YAML comments.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import tempfile
@@ -85,8 +86,18 @@ def _flow(value: Any) -> str:
         return "true" if value else "false"
     if value is None:
         return "null"
-    if isinstance(value, (int, float, str)):
+    if isinstance(value, (int, float)):
         return str(value)
+    if value == HIDDEN:
+        return HIDDEN
+    if isinstance(value, str):
+        # Quote a string that YAML would read back as something else
+        # ("true", "14", "a: b"), so the listing shows what is stored.
+        try:
+            plain = yaml.safe_load(value) == value and "\n" not in value and value.strip() == value
+        except yaml.YAMLError:
+            plain = False
+        return value if plain and value else json.dumps(value, ensure_ascii=False)
     return yaml.safe_dump(value, default_flow_style=True, width=10**6).strip()
 
 
@@ -129,6 +140,11 @@ def set_value(key: str, text: str, *, env: Mapping[str, str] | None = None) -> t
     return write_vars(settings, env=env), value
 
 
+def _same(left: Any, right: Any) -> bool:
+    """Equal and the same type: True is not 1, and 1 is not 1.0."""
+    return type(left) is type(right) and left == right
+
+
 def add_value(key: str, text: str, *, env: Mapping[str, str] | None = None) -> tuple[Path, list, bool]:
     """Append to a list setting. Returns the path, the list, and whether it changed."""
     check_key(key)
@@ -140,7 +156,7 @@ def add_value(key: str, text: str, *, env: Mapping[str, str] | None = None) -> t
     current = settings.get(key, [])
     if not isinstance(current, list):
         raise ConfigError(f"{key} is {type(current).__name__}, not a list. Use plai config set {key} VALUE.")
-    if value in current:
+    if any(_same(item, value) for item in current):
         return vars_path(env=env), current, False
     settings[key] = [*current, value]
     return write_vars(settings, env=env), settings[key], True
@@ -159,7 +175,7 @@ def remove_value(key: str, text: str | None = None, *, env: Mapping[str, str] | 
     if not isinstance(current, list):
         raise ConfigError(f"{key} is not a list. plai config remove {key} unsets it.")
     value = parse_value(text)
-    if value not in current:
+    if not any(_same(item, value) for item in current):
         return vars_path(env=env), False
-    settings[key] = [item for item in current if item != value]
+    settings[key] = [item for item in current if not _same(item, value)]
     return write_vars(settings, env=env), True

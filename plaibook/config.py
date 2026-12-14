@@ -30,10 +30,11 @@ def unknown_provider_message(name: object, where: str = "") -> str:
 
 # A setting whose name matches is never printed by plai config and is left
 # out of the vars.yml copy plai review --ee gives the container. It goes by
-# name only. "token" must be a whole word, so max_tokens settings still show.
+# name only. "token" must be a whole word (between _, . or -), so max_tokens
+# settings still show.
 SECRET_NAME = re.compile(
-    r"(?i)(api_?key|access_?key|private_?key|secret|password|passwd|passphrase|credential|bearer"
-    r"|cookie|session|auth(?:orization)?(?:_|$)|(?:^|_)token(?:_|$))"
+    r"(?i)(api[_.-]?key|access[_.-]?key|private[_.-]?key|secret|password|passwd|passphrase|credential"
+    r"|bearer|cookie|session|auth(?:orization)?(?:[_.-]|$)|(?:^|[_.-])token(?:[_.-]|$))"
 )
 
 

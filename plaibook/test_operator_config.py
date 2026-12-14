@@ -120,7 +120,8 @@ def test_a_broken_file_is_reported(vars_file, capsys):
 
 @pytest.mark.parametrize(
     "name",
-    ["aws_access_key_id", "ssh_passphrase", "authorization", "auth_header", "github_token_file", "token_value",
+    ["api-key", "github.token", "my-token", "private.key", "auth-header",
+     "aws_access_key_id", "ssh_passphrase", "authorization", "auth_header", "github_token_file", "token_value",
      "session_id", "cookie", "GITLAB_TOKEN"],
 )
 def test_more_secret_names_are_hidden_and_refused(vars_file, capsys, name):
@@ -164,3 +165,31 @@ def test_helpers():
     hidden = masked_settings({"auth_token": "t", "list": [{"secret": 1}]})
     assert hidden == {"auth_token": HIDDEN, "list": [{"secret": HIDDEN}]}
     assert render({"a": True, "b": None, "c": [1, 2], "d": 0.5}) == "a: true\nb: null\nc: [1, 2]\nd: 0.5"
+
+
+def test_list_quotes_strings_yaml_would_misread(vars_file, capsys):
+    vars_file.parent.mkdir(parents=True)
+    vars_file.write_text('a: "true"\nb: "14"\nc: "x: y"\nd: plain\ne: true\nf: 14\n', encoding="utf-8")
+    assert main(["config", "list"]) == 0
+    out = capsys.readouterr().out
+    for line in ('a: "true"', 'b: "14"', 'c: "x: y"', "d: plain", "e: true", "f: 14"):
+        assert line in out
+
+
+def test_list_items_compare_by_type(vars_file):
+    vars_file.parent.mkdir(parents=True)
+    vars_file.write_text("items: [true]\n", encoding="utf-8")
+    assert main(["config", "add", "items", "1"]) == 0
+    assert _read(vars_file)["items"] == [True, 1]
+    assert main(["config", "remove", "items", "1"]) == 0
+    assert _read(vars_file)["items"] == [True]
+
+
+def test_remove_never_echoes_the_value(vars_file, capsys):
+    vars_file.parent.mkdir(parents=True)
+    vars_file.write_text("items: [s3cr3t]\n", encoding="utf-8")
+    assert main(["config", "remove", "items", "s3cr3t"]) == 0
+    assert main(["config", "remove", "items", "s3cr3t"]) == 0
+    assert main(["config", "add", "items", "other"]) == 0
+    assert main(["config", "add", "items", "other"]) == 0
+    assert "s3cr3t" not in capsys.readouterr().out
