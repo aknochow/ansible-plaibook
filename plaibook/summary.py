@@ -343,7 +343,7 @@ def _guardian_block_line(document: dict[str, Any], target: dict[str, Any]) -> st
 def _merge_state_line(target: dict[str, Any]) -> str | None:
     """Where a PR stands against its base. Informational; the verdict does not use it.
 
-    Clean, unknown and unstable print nothing unless the head is behind:
+    Clean and unknown print nothing unless the head is behind:
     the line is there to catch the PR a human would otherwise have to
     check in the forge's merge box. A behind count is shown whatever the
     state, because GitHub often has not computed the state yet when the
@@ -373,6 +373,8 @@ def _merge_state_line(target: dict[str, Any]) -> str | None:
         return f"  merge: blocked into {base} (required reviews, checks, or branch rules)."
     if kind == "draft":
         return "  merge: draft pull request."
+    if kind == "unstable":
+        return f"  merge: some checks are not passing; it can still merge into {base}."
     return None
 
 

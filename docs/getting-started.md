@@ -221,7 +221,7 @@ plus finding counts is not a review.
 
 A PR or MR review also says where the head stands against its base when
 it is not clean: `merge: 3 commits behind main`, `conflicts with main`,
-`blocked`, or `draft`. The review read the head as it is, not merged
+`blocked`, `draft`, or `some checks are not passing`. The review read the head as it is, not merged
 with the base. This line is informational: it never changes the verdict
 and never skips a review. GitHub reports all of these. GitLab reports
 them from `detailed_merge_status` and the diverged-commit count. Gitea
