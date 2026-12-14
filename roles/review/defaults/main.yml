@@ -327,7 +327,28 @@ review_claude_cli_timeout: "{{ lookup('ansible.builtin.env', 'ANSIBLE_REVIEW_CLA
 # minute for SDK startup and teardown on top.
 review_claude_cli_lens_async_seconds: "{{ ((review_claude_cli_timeout | float) + 60) | int }}"
 
-review_output_base: "{{ lookup('env', 'HOME') }}/reviews"
+# Where plaibook keeps its files (plaibook/paths.py has the rules):
+# - data, kept until you delete it: $XDG_DATA_HOME/ansible-plaibook,
+#   default ~/.local/share/ansible-plaibook. Reports go in reviews/ and
+#   the run ledger in ledger/.
+# - cache, safe to delete: $XDG_CACHE_HOME/ansible-plaibook, default
+#   ~/.cache/ansible-plaibook. Clones, logs, collections, last_run files.
+# An XDG variable that is unset or not an absolute path is ignored, on
+# macOS too. plai computes the same paths from the same environment.
+review_cache_dir: "{{ 'cache' | plaibook_dir }}"
+review_data_dir: "{{ 'data' | plaibook_dir }}"
+
+# One directory per target, then one per review (date-sha), with
+# findings.md and summary.json. briefing.yml reads the latest one for the
+# prior-round briefing and the same-commit fast path.
+review_default_output_base: "{{ review_data_dir }}/reviews"
+review_output_base: "{{ review_default_output_base }}"
+# Reports went to ~/reviews before the XDG paths. While review_output_base
+# is the default and it has no prior review for a target, briefing.yml
+# looks here, so the next round still gets its briefing. Set it to '' to
+# stop; that is the only way when review_output_base is set to the default
+# path itself.
+review_legacy_output_base: "{{ 'legacy_reviews' | plaibook_dir }}"
 
 # Append-only JSONL ledger of every run: one object per line carrying
 # model, tokens, cost, verdict and score. Each last_run.<id>.json is a
@@ -347,7 +368,10 @@ review_run_ledger_enabled: "{{ lookup('ansible.builtin.env', 'ANSIBLE_REVIEW_RUN
 # already works everywhere, it is diffable and versioned, and object
 # stores have no append operation -- a read-modify-write from two
 # machines silently loses entries.
-review_run_ledger_dir: "{{ lookup('ansible.builtin.env', 'ANSIBLE_REVIEW_RUN_LEDGER_DIR') | default(lookup('env', 'HOME') ~ '/.cache/ansible-plaibook/ledger', true) }}"
+# Data, not cache: deleting the cache must not lose the ledger. Before the
+# XDG paths it was ~/.cache/ansible-plaibook/ledger; new lines go here,
+# and the old file stays where it is until you move it.
+review_run_ledger_dir: "{{ lookup('ansible.builtin.env', 'ANSIBLE_REVIEW_RUN_LEDGER_DIR') | default(review_data_dir ~ '/ledger', true) }}"
 review_run_ledger_host: "{{ lookup('ansible.builtin.env', 'ANSIBLE_REVIEW_RUN_LEDGER_HOST') | default(lookup('pipe', 'hostname -s 2>/dev/null || uname -n'), true) | lower | regex_replace('[^a-z0-9_.-]', '-') }}"
 review_run_ledger_path: "{{ review_run_ledger_dir }}/{{ review_run_ledger_host }}.jsonl"
 
@@ -402,18 +426,19 @@ review_prior_review_md: ""
 
 # Off by default: an on-demand debugging aid, not a production
 # artifact. When true, every rendered lens/explore/verify system prompt
-# is written to ~/.cache/ansible-plaibook/debug_prompts/<review_branch>/
+# is written to <review_cache_dir>/debug_prompts/<review_branch>/
 # so you can directly inspect what an agent actually saw, including
 # exactly where review_extra_notes landed, without reading Jinja
 # templates and inferring. Overwritten every run for the same target.
 review_debug_dump_prompts: false
 
-# Writes a second copy of the findings report into the checkout itself
-# for CI consumption, see persist.yml's header comment. Defaults on
-# since it's a plain additive file write with no effect on the
-# reviewer-history path. Sandboxed runs skip it: the guest copy does
-# not survive teardown, and writing it is two SSH sessions.
-review_write_artifact: true
+# Writes a second copy of the findings report into the checkout itself,
+# under artifacts/, for a CI job that uploads files from its workspace;
+# see persist.yml's header comment. Off by default: a local review must
+# not leave files in the repository it reviewed. The report is always in
+# review_output_base, and last_run.<run_id>.json names it. Sandboxed runs
+# skip it even when on: the guest copy does not survive teardown.
+review_write_artifact: false
 
 # Pattern: code-review_<repo-branch>_job<N>.md. review_branch already
 # uniquely identifies platform+org/repo+PR number (e.g.

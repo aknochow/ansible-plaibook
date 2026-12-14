@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 from typing import Callable, Sequence
 
-from plaibook import ee, operator_config, version_text
+from plaibook import ee, operator_config, paths, version_text
 from plaibook import skill as review_skill
 from plaibook.collections import CollectionInstallError, ensure_collections
 from plaibook.config import (
@@ -34,7 +34,6 @@ from plaibook.playbook import (
     build_ansible_command,
     find_playbook_root,
     generate_run_id,
-    last_run_dir,
     last_run_path,
     playbook_timeout_seconds,
     run_ansible_playbook,
@@ -988,15 +987,26 @@ def _cmd_review_ee(args: argparse.Namespace, root: Path, run_id: str, extras: di
         print("--ee cannot use claude_cli. The claude binary is not in the image.", file=sys.stderr)
         return 2
 
+    default_reviews = paths.reviews_dir()
     reviews_root = _host_path_var(
         extras.get("review_output_base") or operator_vars.get("review_output_base"),
-        Path.home() / "reviews",
+        default_reviews,
     ).resolve()
+    # Reports from before the XDG data directory (~/reviews) are not mounted:
+    # the container would see every repo's old reports. Reports moved into
+    # the data directory are mounted, and the briefing reads them there.
+    legacy_setting = extras.get("review_legacy_output_base", operator_vars.get("review_legacy_output_base"))
+    if legacy_setting is not None and str(legacy_setting).strip():
+        print(
+            "review_legacy_output_base is ignored with --ee: old reports outside the data directory "
+            "are not mounted into the container.",
+            file=sys.stderr,
+        )
     ledger_dir = _host_path_var(
         extras.get("review_run_ledger_dir")
         or operator_vars.get("review_run_ledger_dir")
         or os.environ.get("ANSIBLE_REVIEW_RUN_LEDGER_DIR"),
-        last_run_dir() / "ledger",
+        paths.ledger_dir(),
     )
     ledger_name = ee.ledger_host_name()
     target = args.branch_target or args.target
@@ -1026,6 +1036,8 @@ def _cmd_review_ee(args: argparse.Namespace, root: Path, run_id: str, extras: di
             "review_runtime_from_image": True,
             "ansible_python_interpreter": ee.IMAGE_PYTHON,
             "review_output_base": str(reviews_root),
+            "review_default_output_base": str(default_reviews),
+            "review_legacy_output_base": "",
             "review_run_ledger_dir": str(run_dirs.ledger),
             "review_run_ledger_host": ledger_name,
         }

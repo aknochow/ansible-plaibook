@@ -67,7 +67,7 @@ Collections and provider SDKs come from the image. `review_runtime_from_image` (
 | `~/.cache/ansible-plaibook/ee-runs/<run_id>/home` | same path | read-write | The container's `$HOME`, its clones, and its results. Deleted when the run ends. |
 | `~/.cache/ansible-plaibook/ee-runs/<run_id>/runner` | `/runner` | read-write | `ansible-runner` metadata, including an env file with the values below. Deleted when the run ends. |
 | `~/.cache/ansible-plaibook/ee-runs/<run_id>/passwd` | `/etc/passwd` | read-only | Names the host UID with the run home as its home. The image entrypoint would otherwise replace `$HOME`. |
-| `~/reviews`, or `review_output_base` | same path | read-write | Prior rounds and this round's report. |
+| `~/.local/share/ansible-plaibook/reviews`, or `review_output_base` | same path | read-write | Prior rounds and this round's report. |
 | `/etc/ssh/ssh_known_hosts`, when it exists | same path | read-only | `ansible-runner` mounts it. It holds public host keys. |
 
 These are deliberately not mounted: `~/.ssh`, the SSH agent, `~/.cache/ansible-plaibook` itself, the directory you ran `plai` from, and any engine socket. A write to the host cache could change the code the next host review runs. `ansible-runner` always mounts `$HOME/.ssh`, so `plai` starts navigator with `HOME` set to an empty directory that links only the engine's own configuration.
@@ -86,15 +86,15 @@ This step separates the review from the host. It does not separate the provider 
 | `ansible-playbook` in the container and the model modules | Visible |
 | `git`, `gh`, `ai-guardian`, exploration searches, and `CHECKLIST.md` commands in the container | Visible. They run as the same UID, inherit that environment, and can read `/runner/artifacts/*/env.list`. |
 
-The container has unrestricted network egress. A command that gets code execution from PR content can read the selected provider key and forge token and send them anywhere, and can edit `~/reviews`. It cannot reach the host's other keys, SSH keys, or files outside the table. `CHECKLIST.md` is read from the target ref and its commands pass an allowlist, and that is the control on this path. Use a narrowly scoped forge token. An OpenShell sandbox runs those commands away from the keys, and `--ee` does not replace that.
+The container has unrestricted network egress. A command that gets code execution from PR content can read the selected provider key and forge token and send them anywhere, and can edit the reports in `review_output_base`. It cannot reach the host's other keys, SSH keys, or files outside the table. `CHECKLIST.md` is read from the target ref and its commands pass an allowlist, and that is the control on this path. Use a narrowly scoped forge token. An OpenShell sandbox runs those commands away from the keys, and `--ee` does not replace that.
 
 ### Where results land
 
 | Result | Host path |
 |---|---|
 | This run's summary | `~/.cache/ansible-plaibook/last_run.<run_id>.json` |
-| Report and `summary.json` | `review_output_base` (`~/reviews/...`), including the run-scoped `summary.<id>.json` and `findings.<id>.md` |
-| Ledger | One line appended to `~/.cache/ansible-plaibook/ledger/<host>.jsonl`, named for the host and not the container |
+| Report and `summary.json` | `review_output_base` (`~/.local/share/ansible-plaibook/reviews/...`), including the run-scoped `summary.<id>.json` and `findings.<id>.md` |
+| Ledger | One line appended to `~/.local/share/ansible-plaibook/ledger/<host>.jsonl`, named for the host and not the container |
 
 `last_run.json` is not updated by `--ee`. Read the run-scoped file. `plai` treats what the container wrote as untrusted. It refuses a last-run file that links out of the run or a target path outside the reviews directory, and copies only ledger lines carrying this run's ID.
 
