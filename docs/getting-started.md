@@ -447,8 +447,11 @@ OpenShell and provider SDKs there, then continues with that interpreter.
 
 On first use, the CLI fetches collections from GitHub into
 `~/.cache/ansible-plaibook/collections`; it does not install into
-`~/.ansible` or use galaxy.ansible.com. CLI scratch files are kept in
-`~/.cache/ansible-plaibook/tmp`.
+`~/.ansible` or use galaxy.ansible.com. Each set of collection pins (one
+`collections-requirements.yml`) gets its own directory there, named for
+its hash, so a `--root` checkout or another install with different pins
+does not rewrite the collections a running review uses. CLI scratch files
+are kept in `~/.cache/ansible-plaibook/tmp`.
 
 With the default sandbox policy, model API calls stay on the controller;
 the sandbox does not need access to OpenAI, Anthropic, or Gemini. Guest

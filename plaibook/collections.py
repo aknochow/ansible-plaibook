@@ -26,6 +26,7 @@ from plaibook.playbook import (
 
 REQUIREMENTS_NAME = "collections-requirements.yml"
 COLLECTIONS_DIRNAME = "collections"
+PIN_KEY_LENGTH = 16
 STAMP_NAME = ".requirements.sha256"
 LOCK_NAME = "collections.lock"
 ENV_COLLECTIONS = "ANSIBLE_COLLECTIONS_PATH"
@@ -141,8 +142,27 @@ def ansible_galaxy_bin() -> str:
     return ansible_tool_bin("ansible-galaxy")
 
 
-def collections_dir(home: Path | None = None) -> Path:
-    return last_run_dir(home) / COLLECTIONS_DIRNAME
+def requirements_digest(playbook_root: Path) -> str | None:
+    """sha256 of the tree's collections-requirements.yml, or None without one."""
+    requirements = Path(playbook_root) / REQUIREMENTS_NAME
+    try:
+        return hashlib.sha256(requirements.read_bytes()).hexdigest()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+
+def collections_dir(home: Path | None = None, playbook_root: Path | None = None) -> Path:
+    """The collection cache for one pin set.
+
+    Each set of pins (one collections-requirements.yml) gets its own
+    directory, ``collections/<first 16 hex of its sha256>``, so a ``--root``
+    checkout or another plai install with different pins never rewrites the
+    collections a concurrent review is using. Without a playbook root (or
+    without a requirements file) this is the shared parent directory.
+    """
+    base = last_run_dir(home) / COLLECTIONS_DIRNAME
+    digest = requirements_digest(playbook_root) if playbook_root is not None else None
+    return base / digest[:PIN_KEY_LENGTH] if digest else base
 
 
 def collections_lock_path(home: Path | None = None) -> Path:
@@ -172,13 +192,15 @@ def _exclusive_collections_lock(home: Path | None = None) -> Iterator[None]:
         os.close(fd)
 
 
-def merge_collections_path(env: dict[str, str], *, home: Path | None = None) -> None:
+def merge_collections_path(
+    env: dict[str, str], *, home: Path | None = None, playbook_root: Path | None = None
+) -> None:
     """Put the isolated cache first so a leftover ~/.ansible tree never wins.
 
     ansible-core 2.19+ refuses to start when ANSIBLE_COLLECTIONS_PATHS is set.
     Read the legacy name if present, then drop it.
     """
-    isolated = str(collections_dir(home))
+    isolated = str(collections_dir(home, playbook_root))
     raw = env.get(ENV_COLLECTIONS) or env.get(ENV_COLLECTIONS_LEGACY) or ""
     parts = [p for p in raw.split(os.pathsep) if p and p != isolated]
     env[ENV_COLLECTIONS] = os.pathsep.join([isolated, *parts])
@@ -331,11 +353,13 @@ def _cache_matches(dest: Path, digest: str, required: list[tuple[str, str]]) -> 
     return _all_required_installed(dest, check)
 
 
-def _galaxy_env(home: Path | None, extra: dict[str, str] | None) -> dict[str, str]:
+def _galaxy_env(
+    home: Path | None, extra: dict[str, str] | None, playbook_root: Path | None = None
+) -> dict[str, str]:
     merged = os.environ.copy()
     if extra:
         merged.update(extra)
-    merge_collections_path(merged, home=home)
+    merge_collections_path(merged, home=home, playbook_root=playbook_root)
     _quiet_git_env(merged)
     merged.setdefault("GIT_TERMINAL_PROMPT", "0")
     merged.setdefault("ANSIBLE_FORCE_COLOR", "0")
@@ -518,7 +542,7 @@ def ensure_collections(
     stderr: TextIO | None = None,
     galaxy_bin: str | None = None,
 ) -> Path | None:
-    """Install or refresh collections into ~/.cache/ansible-plaibook/collections.
+    """Install or refresh collections into ~/.cache/ansible-plaibook/collections/<pins>.
 
     No-op when the playbook tree has no requirements file (tests, bare
     --root fixtures). Never writes to ~/.ansible/collections — that path
@@ -529,8 +553,20 @@ def ensure_collections(
     if not requirements.is_file():
         return None
 
-    dest = collections_dir(home)
-    # exists() is false for a dangling symlink; is_symlink() is not.
+    dest = collections_dir(home, playbook_root)
+    # exists() is false for a dangling symlink; is_symlink() is not. The
+    # shared parent is checked too: mkdir would follow a symlinked parent.
+    parent = collections_dir(home)
+    for path in (parent, dest):
+        if path.is_symlink():
+            raise CollectionInstallError(
+                f"{path} is a symlink; plaibook will not install collections "
+                f"through it. Remove the symlink so {CACHE_DIRNAME} can own this cache."
+            )
+        if path.exists() and not path.is_dir():
+            raise CollectionInstallError(
+                f"{path} exists and is not a directory. Remove it so {CACHE_DIRNAME} can own this cache."
+            )
     if dest.is_symlink():
         raise CollectionInstallError(
             f"{dest} is a symlink; plaibook will not install collections "
@@ -550,6 +586,11 @@ def ensure_collections(
     stamp = dest / STAMP_NAME
     with _exclusive_collections_lock(home):
         if _cache_matches(dest, digest, required):
+            # Last use, for whoever prunes pin sets that are no longer used.
+            try:
+                os.utime(stamp)
+            except OSError:
+                pass
             return dest
 
         if stderr is not None:
@@ -559,8 +600,8 @@ def ensure_collections(
                 stderr.write("Updating Ansible collections (pin change)…\n")
             else:
                 stderr.write(
-                    "Installing Ansible collections from GitHub (first run, "
-                    f"no galaxy.ansible.com, into ~/.cache/{CACHE_DIRNAME}/collections)…\n"
+                    "Installing Ansible collections from GitHub (first run for these pins, "
+                    f"no galaxy.ansible.com, into {dest})…\n"
                 )
             stderr.flush()
 
@@ -572,7 +613,7 @@ def ensure_collections(
                 "Reinstall plaibook (`pip install plaibook`); ansible-core is a dependency."
             ) from exc
 
-        merged = _galaxy_env(home, env)
+        merged = _galaxy_env(home, env, playbook_root)
         needed = _runtime_required_keys(required)
         cols = _load_requirement_rows(requirements)
         try:

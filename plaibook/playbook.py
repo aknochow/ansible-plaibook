@@ -295,7 +295,7 @@ def run_ansible_playbook(
         merged.update(env)
     merged["ANSIBLE_CONFIG"] = str(playbook_root / ANSIBLE_CFG_NAME)
     merged["TMPDIR"] = str(tmp_dir if tmp_dir is not None else runtime_tmp_dir(home))
-    merge_collections_path(merged, home=home)
+    merge_collections_path(merged, home=home, playbook_root=playbook_root)
     async_dir = async_dir_override(merged)
     if async_dir:
         merged["ANSIBLE_ASYNC_DIR"] = async_dir
