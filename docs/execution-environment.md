@@ -68,7 +68,6 @@ Collections and provider SDKs come from the image. `review_runtime_from_image` (
 | `~/.cache/ansible-plaibook/ee-runs/<run_id>/runner` | `/runner` | read-write | `ansible-runner` metadata, including an env file with the values below. Deleted when the run ends. |
 | `~/.cache/ansible-plaibook/ee-runs/<run_id>/passwd` | `/etc/passwd` | read-only | Names the host UID with the run home as its home. The image entrypoint would otherwise replace `$HOME`. |
 | `~/.local/share/ansible-plaibook/reviews`, or `review_output_base` | same path | read-write | Prior rounds and this round's report. |
-| `~/reviews`, while it exists and `review_output_base` is the default | same path | read-only | Reports from before 0.1.37, read for the prior-round briefing. |
 | `/etc/ssh/ssh_known_hosts`, when it exists | same path | read-only | `ansible-runner` mounts it. It holds public host keys. |
 
 These are deliberately not mounted: `~/.ssh`, the SSH agent, `~/.cache/ansible-plaibook` itself, the directory you ran `plai` from, and any engine socket. A write to the host cache could change the code the next host review runs. `ansible-runner` always mounts `$HOME/.ssh`, so `plai` starts navigator with `HOME` set to an empty directory that links only the engine's own configuration.

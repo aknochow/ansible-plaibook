@@ -498,13 +498,8 @@ def build_navigator_command(
     options: list[str],
     extra_env: Mapping[str, str] | None = None,
     verbosity: int = 0,
-    legacy_reviews_root: Path | None = None,
 ) -> list[str]:
     read_only, container_root, python_path = playbook_mounts(playbook_root, package_dir)
-    if legacy_reviews_root is not None:
-        # Reports from before the XDG data directory, read for prior-round
-        # briefings only. Read-only: new reports go to reviews_root.
-        read_only = [*read_only, (legacy_reviews_root, str(legacy_reviews_root))]
     for path in (*(host for host, _ in read_only), reviews_root):
         if ":" in str(path) or "," in str(path):
             raise EeError(f"{path} contains ':' or ',', which a container volume mount cannot express.")
@@ -610,22 +605,16 @@ def _read_container_file(path: Path, confined_to: Path) -> bytes | None:
         return handle.read(MAX_RESULT_BYTES + 1)
 
 
-def _check_target_paths(document: dict, allowed: Path, *also: Path) -> None:
-    """`plai` opens the summary file a target names. Keep that under the reviews tree.
-
-    *also* names more trees a target may point into: the read-only legacy
-    ``~/reviews`` mount, where a same-commit fast path finds its prior report.
-    """
+def _check_target_paths(document: dict, allowed: Path) -> None:
+    """`plai` opens the summary file a target names. Keep that under the reviews tree."""
     root = Path(os.path.realpath(allowed))
-    roots = [root, *(Path(os.path.realpath(path)) for path in also)]
     for target in document.get("targets") or []:
         if not isinstance(target, dict):
             continue
         for key, value in target.items():
             if not key.endswith("_path") or not value:
                 continue
-            resolved = Path(os.path.realpath(str(value)))
-            if not any(resolved.is_relative_to(candidate) for candidate in roots):
+            if not Path(os.path.realpath(str(value))).is_relative_to(root):
                 raise EeError(f"Target {key} {value} is outside {root}. The container result was not used.")
 
 
@@ -636,7 +625,6 @@ def publish_results(
     ledger_dir: Path,
     ledger_name: str,
     home: Path | None = None,
-    legacy_reviews_root: Path | None = None,
 ) -> Path | None:
     """Copy this run's last_run file and ledger lines out of the container's home.
 
@@ -653,7 +641,7 @@ def publish_results(
         raise EeError(f"{source} is not JSON. The container result was not used.") from exc
     if not isinstance(document, dict):
         raise EeError(f"{source} is not a JSON object. The container result was not used.")
-    _check_target_paths(document, reviews_root, *([legacy_reviews_root] if legacy_reviews_root else []))
+    _check_target_paths(document, reviews_root)
     target = last_run_path(run.run_id, home)
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=f".{target.name}.", dir=target.parent)
