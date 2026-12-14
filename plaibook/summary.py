@@ -450,18 +450,31 @@ def _stage_models_text(document: dict[str, Any]) -> str:
             return ", ".join(sanitize_display_line(model) for model in models)
         return ""
     distinct = []
-    for _stage, models in stages:
-        for model in models:
+    for _stage, stage_list in stages:
+        for model in stage_list:
             if model not in distinct:
                 distinct.append(model)
+    # Union the flat models list (every dispatch, regardless of lens
+    # label) so a call recorded under a lens label outside the stage
+    # map still appears in the footer, bare, rather than silently
+    # dropping the pre-change guarantee that every model that ran is
+    # named. When all stages used the same model this is a duplicate
+    # that dedups away, so the byte-identical bar still holds.
+    for model in document.get("models") or []:
+        if isinstance(model, str) and model and model not in distinct:
+            distinct.append(model)
     if len(distinct) == 1:
         # Every stage used the same model: bare name, byte-identical to
         # the flat footer so identical configurations render unchanged.
         return sanitize_display_line(distinct[0])
     groups: list[str] = []
     for model in distinct:
-        names = [stage for stage, models in stages if model in models]
-        groups.append(f"{'/'.join(names)} {sanitize_display_line(model)}")
+        names = [stage for stage, stage_list in stages if model in stage_list]
+        # No mapped stage uses this model: an unlabelled dispatch (see
+        # the union note above). Bare name, no stage prefix.
+        groups.append(
+            f"{'/'.join(names)} {sanitize_display_line(model)}" if names else sanitize_display_line(model)
+        )
     return ", ".join(groups)
 
 

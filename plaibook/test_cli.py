@@ -2778,6 +2778,24 @@ def test_provider_line_skips_stages_that_did_not_run():
     assert "explore" not in text
 
 
+def test_provider_line_keeps_models_from_unmapped_dispatch_labels():
+    # Regression: a dispatch recorded under a lens label outside the
+    # stage map must still be named (bare), as the pre-change flat
+    # footer did -- found by the self-review of this branch itself.
+    from plaibook.summary import format_pretty as render
+
+    text = render(
+        {
+            "agent_family": "openai",
+            "collection": "aknochow.openai@3657a67",
+            "models": ["gpt-6-luna", "brand-new-agent-model"],
+            "models_by_stage": {"lens": ["gpt-6-luna"], "verify": [], "explore": []},
+            "targets": [],
+        }
+    )
+    assert "provider: openai · aknochow.openai@3657a67 · lens gpt-6-luna, brand-new-agent-model" in text
+
+
 def test_provider_line_falls_back_to_the_flat_list_when_models_by_stage_is_absent():
     # Old last_run documents, written before per-stage attribution.
     from plaibook.summary import format_pretty as render
