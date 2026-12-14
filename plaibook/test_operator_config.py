@@ -11,7 +11,7 @@ import yaml
 from plaibook import cli
 from plaibook.cli import main
 from plaibook.config import ConfigError
-from plaibook.operator_config import HIDDEN, hide_secrets, parse_value, render
+from plaibook.operator_config import HIDDEN, masked_settings, parse_value, render
 
 
 @pytest.fixture
@@ -161,6 +161,6 @@ def test_helpers():
     assert parse_value("14") == 14 and parse_value("true") is True and parse_value("x y") == "x y"
     with pytest.raises(ConfigError):
         parse_value("{a: 1}")
-    hidden = hide_secrets({"auth_token": "t", "list": [{"secret": 1}]})
+    hidden = masked_settings({"auth_token": "t", "list": [{"secret": 1}]})
     assert hidden == {"auth_token": HIDDEN, "list": [{"secret": HIDDEN}]}
     assert render({"a": True, "b": None, "c": [1, 2], "d": 0.5}) == "a: true\nb: null\nc: [1, 2]\nd: 0.5"

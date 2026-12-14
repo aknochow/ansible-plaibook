@@ -72,11 +72,11 @@ def validate(key: str, value: Any) -> None:
             raise ConfigError(str(exc)) from exc
 
 
-def hide_secrets(value: Any) -> Any:
+def masked_settings(value: Any) -> Any:
     if isinstance(value, dict):
-        return {key: HIDDEN if SECRET_NAME.search(str(key)) else hide_secrets(item) for key, item in value.items()}
+        return {key: HIDDEN if SECRET_NAME.search(str(key)) else masked_settings(item) for key, item in value.items()}
     if isinstance(value, list):
-        return [hide_secrets(item) for item in value]
+        return [masked_settings(item) for item in value]
     return value
 
 
@@ -92,7 +92,7 @@ def _flow(value: Any) -> str:
 
 def render(settings: Mapping[str, Any]) -> str:
     """One line per setting; a list or mapping as one line of YAML flow style."""
-    return "\n".join(f"{key}: {_flow(value)}" for key, value in hide_secrets(dict(settings)).items())
+    return "\n".join(f"{key}: {_flow(value)}" for key, value in masked_settings(dict(settings)).items())
 
 
 def write_vars(settings: Mapping[str, Any], *, path: Path | None = None, env: Mapping[str, str] | None = None) -> Path:
