@@ -98,11 +98,14 @@
     # diligence (grep for every .input.findings/.structured.findings call
     # site in this role), not assumed to be merge.yml-only. See
     # action_plugins/coerce_findings_encoding.py's own module docstring.
+    # model stamps the per-finding producing-model attribution on
+    # exploration findings, same as merge.yml stamps lens findings.
     - name: Coerce the explore agent's findings to a real list, tolerating a JSON-encoded string
       when: explore_report_calls | length > 0
       coerce_findings_encoding:
         value: "{{ explore_report_calls[0].input.findings }}"
         label: "Explore agent"
+        model: "{{ explore_turn_result.message.model | default('') }}"
       register: explore_findings_coerce_result
 
     - name: Finish once report_findings has been called

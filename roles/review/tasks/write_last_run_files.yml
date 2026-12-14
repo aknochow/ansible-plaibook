@@ -28,6 +28,15 @@
     _last_run_agent_family: >-
       {{ agent_family | default(lookup('ansible.builtin.env', 'ANSIBLE_REVIEW_AGENT_FAMILY'), true) | default('unknown', true) }}
 
+# Runtime-resolved per-stage model attribution (lens/verify/explore) for
+# the footer's provider line. Whole-run, NOT target-filtered: last_run
+# is a run-level document. Every var carries its own default per this
+# file's own header note (role defaults are out of scope here).
+- name: Compute the per-stage models this run used
+  stage_models:
+    pipeline_agent_calls: "{{ pipeline_agent_calls | default([]) }}"
+  register: _last_run_stage_models_result
+
 # Compute content once so fixed and run-scoped copies stay byte-identical.
 - name: Render the last-run summary content
   ansible.builtin.set_fact:
@@ -59,6 +68,7 @@
         'collection': _last_run_agent_family | review_collection_ref(playbook_dir ~ '/collections-requirements.yml'),
         'effort': review_run_effort | default(''),
         'models': pipeline_agent_calls | default([]) | map(attribute='model') | list | select | list | unique | list,
+        'models_by_stage': _last_run_stage_models_result.models_by_stage | default({}),
         'total_thinking_tokens': pipeline_total_thinking_tokens | default(0) | int,
         'total_cache_write_tokens': pipeline_total_cache_write_tokens | default(0) | int,
         'total_cache_read_tokens': pipeline_total_cache_read_tokens | default(0) | int,

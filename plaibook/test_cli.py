@@ -2744,6 +2744,140 @@ def test_format_pretty_names_the_provider_collection_and_model():
     assert "provider: openai · aknochow.openai@3657a67 · gpt-6-luna · effort high" in text
 
 
+def test_provider_line_all_stages_one_model_is_byte_identical_to_the_flat_footer():
+    # The compatibility bar: when every stage used the same model, the
+    # per-stage footer must render exactly what the pre-attribution
+    # footer rendered, not a redundant "lens/verify/explore <model>".
+    from plaibook.summary import format_pretty as render
+
+    legacy = render(
+        {
+            "agent_family": "openai",
+            "collection": "aknochow.openai@3657a67",
+            "models": ["gpt-6-luna"],
+            "effort": "lens default, tools none",
+            "agents_dispatched": 5,
+            "targets": [],
+        }
+    ).splitlines()
+    staged = render(
+        {
+            "agent_family": "openai",
+            "collection": "aknochow.openai@3657a67",
+            "models": ["gpt-6-luna"],
+            "models_by_stage": {"lens": ["gpt-6-luna"], "verify": ["gpt-6-luna"], "explore": ["gpt-6-luna"]},
+            "effort": "lens default, tools none",
+            "agents_dispatched": 5,
+            "targets": [],
+        }
+    ).splitlines()
+    assert staged == legacy
+
+
+def test_provider_line_names_stages_when_models_differ():
+    from plaibook.summary import format_pretty as render
+
+    text = render(
+        {
+            "agent_family": "openai",
+            "collection": "aknochow.openai@3657a67",
+            "models": ["gpt-6-luna", "claude-haiku-4-5"],
+            "models_by_stage": {"lens": ["gpt-6-luna"], "verify": ["claude-haiku-4-5"], "explore": ["gpt-6-luna"]},
+            "effort": "high",
+            "targets": [],
+        }
+    )
+    provider = (
+        "provider: openai · aknochow.openai@3657a67 · "
+        "lens/explore gpt-6-luna, verify claude-haiku-4-5 · effort high"
+    )
+    assert provider in text
+
+
+def test_provider_line_lists_every_model_per_stage_in_dispatch_order():
+    # Multi-model lens dispatch (review_lens_models): one stage, two
+    # models, each named with its stage so the attribution stays unambiguous.
+    from plaibook.summary import format_pretty as render
+
+    text = render(
+        {
+            "agent_family": "openai",
+            "collection": "aknochow.openai@3657a67",
+            "models_by_stage": {"lens": ["grok-4.7", "gpt-6-luna"], "verify": [], "explore": []},
+            "targets": [],
+        }
+    )
+    assert "provider: openai · aknochow.openai@3657a67 · lens grok-4.7, lens gpt-6-luna" in text
+
+
+def test_provider_line_skips_stages_that_did_not_run():
+    # Stages with no calls (explore here) are absent from the footer
+    # rather than rendered as empty groups.
+    from plaibook.summary import format_pretty as render
+
+    text = render(
+        {
+            "agent_family": "openai",
+            "collection": "aknochow.openai@3657a67",
+            "models_by_stage": {"lens": ["gpt-6-luna"], "verify": ["claude-haiku-4-5"], "explore": []},
+            "targets": [],
+        }
+    )
+    assert "provider: openai · aknochow.openai@3657a67 · lens gpt-6-luna, verify claude-haiku-4-5" in text
+    assert "explore" not in text
+
+
+def test_provider_line_keeps_models_from_unmapped_dispatch_labels():
+    # Regression: a dispatch recorded under a lens label outside the
+    # stage map must still be named (bare), as the pre-change flat
+    # footer did -- found by the self-review of this branch itself.
+    from plaibook.summary import format_pretty as render
+
+    text = render(
+        {
+            "agent_family": "openai",
+            "collection": "aknochow.openai@3657a67",
+            "models": ["gpt-6-luna", "brand-new-agent-model"],
+            "models_by_stage": {"lens": ["gpt-6-luna"], "verify": [], "explore": []},
+            "targets": [],
+        }
+    )
+    assert "provider: openai · aknochow.openai@3657a67 · lens gpt-6-luna, brand-new-agent-model" in text
+
+
+def test_provider_line_falls_back_to_the_flat_list_when_models_by_stage_is_absent():
+    # Old last_run documents, written before per-stage attribution.
+    from plaibook.summary import format_pretty as render
+
+    text = render(
+        {
+            "agent_family": "openai",
+            "collection": "aknochow.openai@3657a67",
+            "models": ["gpt-6-luna", "claude-haiku-4-5"],
+            "effort": "high",
+            "targets": [],
+        }
+    )
+    assert "provider: openai · aknochow.openai@3657a67 · gpt-6-luna, claude-haiku-4-5 · effort high" in text
+
+
+def test_provider_line_omits_models_when_no_calls_ran():
+    # Same-commit cache hit: no agent calls, no models segment at all.
+    from plaibook.summary import format_pretty as render
+
+    text = render(
+        {
+            "agent_family": "openai",
+            "collection": "aknochow.openai@3657a67",
+            "models": [],
+            "models_by_stage": {"lens": [], "verify": [], "explore": []},
+            "targets": [],
+        }
+    )
+    assert "provider: openai · aknochow.openai@3657a67" in text
+    assert "effort" not in text
+
+
 def test_format_pretty_omits_an_unknown_provider():
     from plaibook.summary import format_pretty as render
 
