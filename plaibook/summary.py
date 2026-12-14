@@ -157,7 +157,13 @@ def format_pretty(document: dict[str, Any], *, full: bool = False) -> str:
         if document.get("exploration_incomplete") or target.get("exploration_incomplete"):
             lines.append("  exploration incomplete (a search did not finish; that is not 'no matches')")
 
-        failures = target.get("lens_model_failures") or document.get("lens_model_failures")
+        # The per-target value wins even when it is an EMPTY list: a
+        # target with no failures must not inherit the document-level
+        # list, which in a multi-target run carries OTHER targets'
+        # failures. Fall back only when the target entry lacks the field.
+        failures = target.get("lens_model_failures")
+        if failures is None:
+            failures = document.get("lens_model_failures")
         if isinstance(failures, list) and failures:
             # Partial multi-model dispatch: the run must never look like
             # full coverage when a model errored and its findings are absent.

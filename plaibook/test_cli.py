@@ -2898,6 +2898,52 @@ def test_format_pretty_names_lens_model_failures():
     assert "lens model failures (grok-4.7): findings from these model(s) are absent" in text
 
 
+def test_format_pretty_empty_target_failures_do_not_inherit_the_document_list():
+    # Multi-target run: the failing target names its model; a clean
+    # target with an explicit empty list must show nothing, not the
+    # other target's failures (document-level fallback is only for
+    # entries that lack the field entirely).
+    from plaibook.summary import format_pretty as render
+
+    text = render(
+        {
+            "lens_model_failures": [{"model": "grok-4.7", "error": "boom"}],
+            "targets": [
+                {
+                    "target": "org/failing#1",
+                    "verdict": "NEEDS_CHANGES",
+                    "score": 90,
+                    "lens_model_failures": [{"model": "grok-4.7", "error": "boom"}],
+                    "findings": [],
+                },
+                {
+                    "target": "org/clean#2",
+                    "verdict": "READY_FOR_HUMAN_REVIEW",
+                    "score": 100,
+                    "lens_model_failures": [],
+                    "findings": [],
+                },
+            ],
+        }
+    )
+    clean_section = text.split("org/clean#2", 1)[1].split("\n\n", 1)[0]
+    assert "lens model failures" not in clean_section
+    assert "grok-4.7" in text.split("org/failing#1", 1)[1].split("\n\n", 1)[0]
+
+
+def test_format_pretty_falls_back_to_document_failures_for_old_target_entries():
+    # Targets written before the per-target field existed.
+    from plaibook.summary import format_pretty as render
+
+    text = render(
+        {
+            "lens_model_failures": [{"model": "grok-4.7", "error": "boom"}],
+            "targets": [{"target": "org/repo#1", "verdict": "NEEDS_CHANGES", "findings": []}],
+        }
+    )
+    assert "lens model failures (grok-4.7)" in text
+
+
 def test_format_pretty_omits_an_unknown_provider():
     from plaibook.summary import format_pretty as render
 
