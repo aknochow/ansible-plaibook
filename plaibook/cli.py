@@ -1318,13 +1318,13 @@ def cmd_config(args: argparse.Namespace) -> int:
                 if args.value not in (review_skill.ENABLED, review_skill.DISABLED):
                     raise ConfigError(f"{review_skill.SETTING} is {review_skill.ENABLED} or {review_skill.DISABLED}.")
                 return _cmd_update_skill(args.value)
-            path, value = operator_config.set_value(args.key, args.value)
-            print(f"Saved {operator_config.render({args.key: value})} to {path}")
+            path, _value = operator_config.set_value(args.key, args.value)
+            print(f"Saved {args.key} to {path}")
             return 0
         if action == "add":
             path, items, changed = operator_config.add_value(args.key, args.value)
             if changed:
-                print(f"Saved {operator_config.render({args.key: items})} to {path}")
+                print(f"Saved {args.key} ({len(items)} item(s)) to {path}")
             else:
                 print(f"{args.key} already has {args.value}. Nothing changed.")
             return 0
