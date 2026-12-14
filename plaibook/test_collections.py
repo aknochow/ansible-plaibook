@@ -75,7 +75,7 @@ def test_ensure_collections_noop_without_requirements(tmp_path):
     playbook.mkdir()
     home = tmp_path / "home"
     assert ensure_collections(playbook, home=home) is None
-    assert not collections_dir(home).exists()
+    assert not collections_dir(home, playbook).exists()
 
 
 def test_ensure_collections_installs_into_isolated_cache(tmp_path, monkeypatch):
@@ -86,7 +86,8 @@ def test_ensure_collections_installs_into_isolated_cache(tmp_path, monkeypatch):
     home.mkdir()
     recorded = _install_spies(monkeypatch)
     dest = ensure_collections(playbook, home=home, galaxy_bin="ansible-galaxy")
-    assert dest == home / ".cache" / "ansible-plaibook" / "collections"
+    assert dest.parent == home / ".cache" / "ansible-plaibook" / "collections"
+    assert len(dest.name) == 64
     assert dest.is_dir()
     assert ".ansible" not in str(dest)
     assert recorded, "expected GitHub-first install on first run"
@@ -121,7 +122,7 @@ def test_ensure_collections_drops_legacy_paths_from_galaxy_env(tmp_path, monkeyp
     assert recorded
     galaxy_env = recorded[0][2]
     assert "ANSIBLE_COLLECTIONS_PATHS" not in galaxy_env
-    assert galaxy_env["ANSIBLE_COLLECTIONS_PATH"].split(os.pathsep)[0] == str(collections_dir(home))
+    assert galaxy_env["ANSIBLE_COLLECTIONS_PATH"].split(os.pathsep)[0] == str(collections_dir(home, playbook))
 
 
 def test_ensure_collections_reinstalls_when_requirements_change(tmp_path, monkeypatch):
@@ -130,7 +131,7 @@ def test_ensure_collections_reinstalls_when_requirements_change(tmp_path, monkey
     req = playbook / "collections-requirements.yml"
     req.write_text("collections: []\n")
     home = tmp_path / "home"
-    dest = collections_dir(home)
+    dest = collections_dir(home, playbook)
     dest.mkdir(parents=True)
     (dest / ".requirements.sha256").write_text("not-the-digest\n")
     recorded = _install_spies(monkeypatch)
@@ -154,7 +155,7 @@ def test_ensure_collections_reinstalls_when_stamp_tree_missing(tmp_path, monkeyp
     req = playbook / "collections-requirements.yml"
     req.write_text("collections:\n  - name: ansible.posix\n")
     home = tmp_path / "home"
-    dest = collections_dir(home)
+    dest = collections_dir(home, playbook)
     dest.mkdir(parents=True)
     digest = hashlib.sha256(req.read_bytes()).hexdigest()
     (dest / ".requirements.sha256").write_text(digest + "\n")
@@ -179,7 +180,7 @@ def test_ensure_collections_reinstalls_when_a_required_collection_is_missing(tmp
     req = playbook / "collections-requirements.yml"
     req.write_text("collections:\n  - name: ansible.posix\n  - name: kubernetes.core\n")
     home = tmp_path / "home"
-    dest = collections_dir(home)
+    dest = collections_dir(home, playbook)
     dest.mkdir(parents=True)
     digest = hashlib.sha256(req.read_bytes()).hexdigest()
     (dest / ".requirements.sha256").write_text(digest + "\n")
@@ -197,7 +198,7 @@ def test_ensure_collections_skips_when_all_required_collections_are_present(tmp_
     req = playbook / "collections-requirements.yml"
     req.write_text("collections:\n  - name: ansible.posix\n  - name: kubernetes.core\n")
     home = tmp_path / "home"
-    dest = collections_dir(home)
+    dest = collections_dir(home, playbook)
     for ns, name in (("ansible", "posix"), ("kubernetes", "core")):
         coll = dest / "ansible_collections" / ns / name
         coll.mkdir(parents=True)
@@ -222,7 +223,7 @@ def test_ensure_collections_reinstalls_when_a_dependency_masks_a_required_name(t
     req = playbook / "collections-requirements.yml"
     req.write_text("collections:\n  - name: ansible.posix\n  - name: kubernetes.core\n")
     home = tmp_path / "home"
-    dest = collections_dir(home)
+    dest = collections_dir(home, playbook)
     dest.mkdir(parents=True)
     digest = hashlib.sha256(req.read_bytes()).hexdigest()
     (dest / ".requirements.sha256").write_text(digest + "\n")
@@ -363,7 +364,7 @@ def test_ensure_collections_rejects_non_list_collections(tmp_path):
     home = tmp_path / "home"
     with pytest.raises(CollectionInstallError, match="must be a list"):
         ensure_collections(playbook, home=home, galaxy_bin="ansible-galaxy")
-    dest = collections_dir(home)
+    dest = collections_dir(home, playbook)
     assert not (dest / ".requirements.sha256").is_file()
 
 
@@ -374,7 +375,7 @@ def test_ensure_collections_rejects_mapping_without_collections_key(tmp_path):
     home = tmp_path / "home"
     with pytest.raises(CollectionInstallError, match="must contain a collections list"):
         ensure_collections(playbook, home=home, galaxy_bin="ansible-galaxy")
-    dest = collections_dir(home)
+    dest = collections_dir(home, playbook)
     assert not (dest / ".requirements.sha256").is_file()
 
 
@@ -385,7 +386,7 @@ def test_ensure_collections_rejects_non_mapping_collection_row(tmp_path):
     home = tmp_path / "home"
     with pytest.raises(CollectionInstallError, match="must be a mapping"):
         ensure_collections(playbook, home=home, galaxy_bin="ansible-galaxy")
-    dest = collections_dir(home)
+    dest = collections_dir(home, playbook)
     assert not (dest / ".requirements.sha256").is_file()
 
 
@@ -417,7 +418,7 @@ def test_ensure_collections_rejects_mutable_git_ref(tmp_path):
     home = tmp_path / "home"
     with pytest.raises(CollectionInstallError, match=r"collections\[0\].*40-character commit SHA"):
         ensure_collections(playbook, home=home, galaxy_bin="ansible-galaxy")
-    dest = collections_dir(home)
+    dest = collections_dir(home, playbook)
     assert not (dest / ".requirements.sha256").is_file()
 
 
@@ -428,7 +429,7 @@ def test_ensure_collections_rejects_row_without_string_name(tmp_path):
     home = tmp_path / "home"
     with pytest.raises(CollectionInstallError, match=r"collections\[0\].*non-empty string name"):
         ensure_collections(playbook, home=home, galaxy_bin="ansible-galaxy")
-    dest = collections_dir(home)
+    dest = collections_dir(home, playbook)
     assert not (dest / ".requirements.sha256").is_file()
 
 
@@ -441,7 +442,7 @@ def test_ensure_collections_rejects_git_row_without_url(tmp_path):
     home = tmp_path / "home"
     with pytest.raises(CollectionInstallError, match=r"collections\[0\].*git source must be"):
         ensure_collections(playbook, home=home, galaxy_bin="ansible-galaxy")
-    assert not (collections_dir(home) / ".requirements.sha256").is_file()
+    assert not (collections_dir(home, playbook) / ".requirements.sha256").is_file()
 
 
 def test_ensure_collections_rejects_plaintext_http_git(tmp_path):
@@ -456,7 +457,7 @@ def test_ensure_collections_rejects_plaintext_http_git(tmp_path):
     home = tmp_path / "home"
     with pytest.raises(CollectionInstallError, match="not plaintext HTTP"):
         ensure_collections(playbook, home=home, galaxy_bin="ansible-galaxy")
-    assert not (collections_dir(home) / ".requirements.sha256").is_file()
+    assert not (collections_dir(home, playbook) / ".requirements.sha256").is_file()
 
 
 def test_ensure_collections_rejects_git_plus_http(tmp_path):
@@ -650,7 +651,7 @@ def test_ensure_collections_rejects_git_userinfo(tmp_path, name):
     with pytest.raises(CollectionInstallError, match="must not embed credentials") as raised:
         ensure_collections(playbook, home=home, galaxy_bin="ansible-galaxy")
     assert _USERINFO_PW not in str(raised.value)
-    assert not (collections_dir(home) / ".requirements.sha256").is_file()
+    assert not (collections_dir(home, playbook) / ".requirements.sha256").is_file()
 
 
 def test_redact_git_userinfo_strips_basic_authorization_header():
@@ -708,7 +709,7 @@ def test_ensure_collections_installs_from_github_never_galaxy_api(tmp_path, monk
     recorded = _install_spies(monkeypatch)
     monkeypatch.setattr("plaibook.collections.subprocess.run", boom_run)
     dest = ensure_collections(playbook, home=home, galaxy_bin="ansible-galaxy", stderr=Err())
-    assert dest == collections_dir(home)
+    assert dest == collections_dir(home, playbook)
     log = "".join(err)
     assert "Installing Ansible collections from GitHub" in log
     assert "Galaxy install failed" not in log
@@ -747,7 +748,7 @@ def test_ensure_collections_installs_git_sources_with_no_deps(tmp_path, monkeypa
     monkeypatch.setattr("plaibook.collections._clone_at_ref", fake_clone)
     monkeypatch.setattr("plaibook.collections.subprocess.run", fake_run)
     dest = ensure_collections(playbook, home=home, galaxy_bin="ansible-galaxy")
-    assert dest == collections_dir(home)
+    assert dest == collections_dir(home, playbook)
     assert calls
     builds = [c for c in calls if c[:3] == ["ansible-galaxy", "collection", "build"]]
     installs = [c for c in calls if c[:3] == ["ansible-galaxy", "collection", "install"]]
@@ -798,7 +799,7 @@ def test_run_ansible_playbook_sets_isolated_collections_path(tmp_path, monkeypat
     monkeypatch.setattr("plaibook.playbook.subprocess.Popen", fake_popen)
     (tmp_path / "ansible.cfg").write_text("[defaults]\n")
     home = tmp_path / "home"
-    coll = collections_dir(home)
+    coll = collections_dir(home, tmp_path)
     coll.mkdir(parents=True)
     run_ansible_playbook(
         ["ansible-playbook", "review.yml"],
@@ -1014,9 +1015,9 @@ def test_ensure_collections_holds_flock_during_galaxy(tmp_path, monkeypatch):
     monkeypatch.setattr(coll, "install_galaxy_github_mirrors", lambda *a, **k: None)
     monkeypatch.setattr(coll.subprocess, "run", fake_run)
     dest = ensure_collections(playbook, home=home, galaxy_bin="ansible-galaxy")
-    assert dest == collections_dir(home)
+    assert dest == collections_dir(home, playbook)
     assert probe_codes == [2], "a sibling process must not take LOCK_EX while galaxy runs"
-    assert collections_lock_path(home).parent == dest.parent
+    assert collections_lock_path(home).parent == dest.parent.parent
     assert not (dest / "collections.lock").exists()
 
 
@@ -1132,7 +1133,7 @@ def test_ensure_collections_serializes_two_processes(tmp_path):
     p2.join(timeout=10)
     assert p1.exitcode == 0
     assert p2.exitcode == 0
-    dest = collections_dir(home)
+    dest = collections_dir(home, playbook)
     assert first.read_text(encoding="utf-8") == str(dest)
     assert second.read_text(encoding="utf-8") == str(dest)
     assert log.read_text(encoding="utf-8").count("start") == 1
@@ -1140,4 +1141,55 @@ def test_ensure_collections_serializes_two_processes(tmp_path):
     assert (dest / ".requirements.sha256").is_file()
     lock = collections_lock_path(home)
     assert lock.is_file()
-    assert lock.parent == dest.parent
+    assert lock.parent == dest.parent.parent
+
+
+def test_two_pin_sets_get_their_own_caches(tmp_path, monkeypatch):
+    """A --root checkout with other pins must not rewrite the cache another install uses."""
+    home = tmp_path / "home"
+    home.mkdir()
+    first = tmp_path / "install"
+    second = tmp_path / "root-checkout"
+    for root, text in ((first, "collections: []\n"), (second, "collections: []\n# other pins\n")):
+        root.mkdir()
+        (root / "collections-requirements.yml").write_text(text)
+    recorded = _install_spies(monkeypatch)
+    dest_one = ensure_collections(first, home=home, galaxy_bin="ansible-galaxy")
+    stamp_one = (dest_one / ".requirements.sha256").read_text()
+    dest_two = ensure_collections(second, home=home, galaxy_bin="ansible-galaxy")
+    assert dest_one != dest_two and dest_one.parent == dest_two.parent
+    assert (dest_one / ".requirements.sha256").read_text() == stamp_one
+    recorded.clear()
+    assert ensure_collections(first, home=home, galaxy_bin="ansible-galaxy") == dest_one
+    assert recorded == []
+
+    env: dict[str, str] = {}
+    merge_collections_path(env, home=home, playbook_root=second)
+    assert env["ANSIBLE_COLLECTIONS_PATH"].split(os.pathsep)[0] == str(dest_two)
+
+
+def test_unused_pin_sets_are_removed_after_a_month(tmp_path):
+    import time as _time
+
+    from plaibook.collections import _remove_unused_pin_sets
+
+    base = tmp_path / "collections"
+    current, old, recent = base / ("a" * 64), base / ("b" * 64), base / ("c" * 64)
+    other = base / "ansible_collections"
+    for path in (current, old, recent, other):
+        path.mkdir(parents=True)
+        (path / ".requirements.sha256").write_text("x\n")
+    month = 31 * 86400
+    os.utime(old / ".requirements.sha256", (_time.time() - month, _time.time() - month))
+    linked = base / ("d" * 64)
+    linked.symlink_to(old)
+    _remove_unused_pin_sets(current)
+    assert not old.exists() and current.exists() and recent.exists() and other.exists()
+    assert linked.is_symlink()
+
+
+def test_requirements_digest_treats_a_directory_as_absent(tmp_path):
+    from plaibook.collections import REQUIREMENTS_NAME, requirements_digest
+
+    (tmp_path / REQUIREMENTS_NAME).mkdir()
+    assert requirements_digest(tmp_path) is None

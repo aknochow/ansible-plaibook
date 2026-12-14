@@ -45,7 +45,8 @@
         'findings_path': review_prior_summary.findings_path | default(review_output_base + '/' + review_org_repo + '/' + review_branch + '/' + _latest_prior_review.latest_dir + '/findings.md'),
         'summary_run_scoped_path': review_output_base + '/' + review_org_repo + '/' + review_branch + '/' + _latest_prior_review.latest_dir + '/summary.json',
         'findings_run_scoped_path': review_prior_summary.findings_path | default(review_output_base + '/' + review_org_repo + '/' + review_branch + '/' + _latest_prior_review.latest_dir + '/findings.md'),
-        'cache_hit': true
+        'cache_hit': true,
+        'merge_state': (_pr_context.merge_state | default({})) if (review_type == 'pr' and _pr_context is defined) else {}
       }] }}
 
 # review_type: commit's own fail-on-regression gate (review.yml) checks

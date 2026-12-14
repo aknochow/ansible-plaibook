@@ -2,7 +2,7 @@
 type: Guide
 title: Models and reasoning effort
 description: The default model and effort for each provider, which calls each effort setting reaches, and how to change them.
-tags: [models, reasoning-effort, openai, gemini, xai, claude]
+tags: [models, reasoning-effort, openai, gemini, xai, claude, claude_cli]
 status: stable
 ---
 
@@ -34,6 +34,7 @@ to the lenses. The tables below say which.
 | `xai` | `grok-4.7` | `high` | You want a deeper review and accept a higher cost per run. |
 | `gemini` | `gemini-3.6-flash` | thinking `high` | You use the AI Studio free tier or Vertex. |
 | `claude` | `claude-opus-4-6`, verify `claude-haiku-4-5` | no effort setting | You use the Anthropic API or Vertex. |
+| `claude_cli` | the Claude Code default for your plan | `high` | You review your own changes on your own Claude subscription. See [Your own Claude Code login](#your-own-claude-code-login-agent_family-claude_cli). |
 
 On this repository's pull requests, a `gpt-6-luna` review at these
 defaults costs about 0.1 to 1 cent.
@@ -132,7 +133,8 @@ review_gemini_thinking_level: high
 `claude_cli` runs Claude Code through the Claude Agent SDK, signed in with
 your own Claude Code login, instead of an API key. It is for your own
 reviews, on your own machine or in CI on your own repositories with your
-own token.
+own token. This repository's [GitHub review check](github-review-check.md)
+runs openai only; it has no `claude_cli` option.
 
 - **Anyone else, and shared CI, use an API key.** Give other people, and a
   CI secret shared across repositories or contributors, `agent_family:
@@ -158,6 +160,28 @@ own token.
   (`cost_basis: api_equivalent`). Your subscription is not billed per call.
 - **Thinking tokens.** The SDK counts thinking as output, so
   `total_thinking_tokens` stays `0`.
+- **Tools and scope.** The lenses and the continuity audit get no tools.
+  Explore and verify get Claude Code's own Read, Grep and Glob, with the
+  checkout under review as the working directory; Claude Code refuses
+  reads outside it. Those tools run on your machine, not in the OpenShell
+  sandbox: see [Sandboxes and agent safety](sandbox-and-agent-safety.md#claude_cli-tools-run-on-the-controller).
+  Every call turns off your login's claude.ai connectors. By default it
+  loads no Claude Code settings (`review_claude_cli_setting_sources: []`),
+  so the reviewed repository's `CLAUDE.md`, hooks and skills do not reach
+  the session.
+
+How it differs from the API providers (`openai`, `xai`, `gemini`,
+`claude`):
+
+| | API providers | `claude_cli` |
+|---|---|---|
+| Credential | an API key or Vertex | your Claude Code login (keychain or `CLAUDE_CODE_OAUTH_TOKEN`) |
+| What a run costs | billed per token; `cost_basis: api` | nothing per call; `cost_usd` is the API equivalent |
+| Limits | the provider's API rate limits | your plan's five-hour and weekly limits; a lens, explore or continuity call that reaches one stops the run; a verify call that reaches one leaves that finding inconclusive |
+| Explore and verify tools | plaibook's own read and search tools | Claude Code's Read, Grep and Glob, inside the SDK |
+| Where those tools run | the OpenShell sandbox when it is on | your machine, in the checkout under review |
+| Tool-call budget | `review_explore_max_tool_calls` | `review_explore_claude_cli_max_turns` and `review_verify_claude_cli_max_turns` |
+| GitHub review check | `openai` | not available |
 
 Its effort is `review_claude_cli_effort`, default `high`, and it applies to
 the continuity audit too. The model variables are

@@ -48,7 +48,7 @@ def test_operator_vars_copy_drops_secret_named_settings(tmp_path):
     source.parent.mkdir(parents=True)
     source.write_text(
         "agent_family: openai\nreview_openai_max_tokens: 5\nmy_api_key: x\nprivate_key: x\n"
-        "bearer_value: x\ngithub_token: x\nreview_secret: x\n"
+        "bearer_value: x\ngithub_token: x\nreview_secret: x\nSSHKEY: x\n"
         "nested: {keep: 1, password: x, items: [{keep: 2, api_key: x}]}\n",
         encoding="utf-8",
     )

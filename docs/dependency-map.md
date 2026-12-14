@@ -92,7 +92,7 @@ SHA.
 
 | Id | Collection | SHA | Which change |
 |---|---|---|---|
-| `collection.openshell` | ansible-openshell | `1350ea95180da8a128663252c72a1c356c364a64` | ansible-openshell #49. Its development lock tests SDK 0.1.11. SDK range is still `openshell>=0.1.3,<0.2` from #36. |
+| `collection.openshell` | ansible-openshell | `a95c9894635e7837341fdd07f0f85521e6fddd02` | ansible-openshell #49. Its development lock tests SDK 0.1.11. SDK range is still `openshell>=0.1.3,<0.2` from #36. |
 | `collection.claude` | ansible-claude | `822ab3a9b400e18a0f89cccb131dc698a62edcaf` | ansible-claude #39. `agent` returns `rate_limit` and `limit_reached`, which the claude\_cli limit stop reads. SDK pins are still `anthropic` 1.11.0 and `claude-agent-sdk` 0.2.163 from #30. |
 | `collection.gemini` | ansible-gemini | `3242c63b1ab50f62336aeb66ae7bbd57901c76cf` | ansible-gemini #29. Lock off published advisories. `google-genai` 2.27.0 is still the pin from #22. |
 | `collection.openai` | ansible-openai | `136ca89afc96ee2a1c23bc66f649373439106b20` | ansible-openai #32. Lock off published advisories. The collection locks `openai` 3.29.0 since #27. |
