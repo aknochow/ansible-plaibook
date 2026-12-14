@@ -177,12 +177,17 @@
   loop_control:
     loop_var: _multi_model_item
 
-- name: Fail loudly if any accumulated lens result is not valid structured output
+- name: Fail loudly if no lens produced valid structured output at all
   when: review_multi_model_dispatch | bool
   ansible.builtin.assert:
     that:
-      - security_results | length > 0
-      - review_results | length > 0
+      # At least ONE lens result in total, not one per lens kind: if
+      # every model's Review lens failed but Security findings were
+      # salvaged, the review is still worth keeping (partial-failure
+      # behavior -- the absences are already visible in
+      # lens_model_failures). Only a run with zero lens results cannot
+      # be merged or scored.
+      - (security_results | length) + (review_results | length) > 0
       # Mirrors dispatch_lens_openai.yml's own per-lens assert
       # (.structured is defined), which single-model mode enforces via
       # the security_lens_valid/review_lens_valid asserts the
@@ -195,10 +200,10 @@
       - security_results | selectattr('structured', 'undefined') | list | length == 0
       - review_results | selectattr('structured', 'undefined') | list | length == 0
     fail_msg: >-
-      All {{ review_lens_models | length }} configured lens model(s) failed
-      ({{ review_lens_model_failures | map(attribute='model') | join(', ') }}).
+      All {{ review_lens_models | length }} configured lens model(s) failed with no
+      lens result at all ({{ review_lens_model_failures | map(attribute='model') | join(', ') }}).
       A run with zero lens results cannot be merged or scored.
-    success_msg: "At least one lens model produced results, all with structured output."
+    success_msg: "At least one lens result with structured output; salvageable partial failures kept."
 
 - name: Make lens model failures visible in the job output
   when: review_multi_model_dispatch | bool and review_lens_model_failures | length > 0
