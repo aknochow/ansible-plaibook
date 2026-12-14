@@ -148,6 +148,19 @@
     review_summary_run_scoped_path: "{{ review_findings_path | dirname }}/summary.{{ review_persist_run_id }}.json"
     review_findings_run_scoped_path: "{{ review_findings_path | dirname }}/findings.{{ review_persist_run_id }}.md"
 
+# Per-stage model attribution for summary.json's additive `models` key:
+# runtime-resolved models from THIS target's agent calls (target-filtered
+# because pipeline_agent_calls accumulates across the review_targets
+# loop), plus the requested review_agent_model as `agent`. Empty stage
+# lists mean the stage did not run for this target (verify disabled,
+# explore skipped) -- reported as empty rather than omitted so consumers
+# can tell "did not run" from "key absent on an older summary.json".
+- name: Compute this target's per-stage models
+  stage_models:
+    pipeline_agent_calls: "{{ pipeline_agent_calls | default([]) }}"
+    target: "{{ review_org_repo + '#' + review_number }}"
+  register: _stage_models_result
+
 - name: Render the structured summary content
   vars:
     _active_findings: "{{ deduped_findings | default([]) | rejectattr('evidence_status', 'equalto', 'refuted') | list }}"
@@ -164,6 +177,12 @@
           'functionality': score_functionality | float,
           'security': score_security | float,
           'quality': score_quality | float
+        },
+        'models': {
+          'lens': _stage_models_result.models_by_stage.lens | default([]),
+          'verify': _stage_models_result.models_by_stage.verify | default([]),
+          'explore': _stage_models_result.models_by_stage.explore | default([]),
+          'agent': review_agent_model | default('')
         },
         'findings_count': {
           'critical': _active_findings | selectattr('severity', 'equalto', 'Critical') | list | length,
