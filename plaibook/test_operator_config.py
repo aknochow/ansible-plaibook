@@ -102,14 +102,14 @@ def test_add_refuses_a_scalar_setting(vars_file, capsys):
 def test_list_never_prints_a_secret_value(vars_file, capsys):
     vars_file.parent.mkdir(parents=True)
     vars_file.write_text(
-        "agent_family: openai\nopenai_api_key: sk-SECRET\nreview_nested:\n  password: hunter2\n  ok: 1\n",
+        "agent_family: openai\nopenai_api_key: sk-SECRET\nreview_screen_diff_comments:\n  password: hunter2\n  ok: 1\n",
         encoding="utf-8",
     )
     assert main(["config", "list"]) == 0
     out = capsys.readouterr().out
     assert "sk-SECRET" not in out and "hunter2" not in out
     assert "agent_family: openai" in out and "openai_api_key: " + HIDDEN_UNKNOWN in out
-    assert "review_nested: {ok: 1, password:" in out
+    assert "review_screen_diff_comments: {ok: 1, password:" in out
 
 
 def test_a_broken_file_is_reported(vars_file, capsys):
@@ -121,7 +121,8 @@ def test_a_broken_file_is_reported(vars_file, capsys):
 
 @pytest.mark.parametrize(
     "name",
-    ["githubTokenValue", "dbPassword", "myApiKey", "githubAccessToken", "tokenValue", "AUTHTOKEN",
+    ["github_key", "ssh-key", "githubKey",
+     "githubTokenValue", "dbPassword", "myApiKey", "githubAccessToken", "tokenValue", "AUTHTOKEN",
      "api-key", "github.token", "my-token", "private.key",
      "auth-header",
      "aws_access_key_id", "ssh_passphrase", "authorization", "auth_header", "github_token_file", "token_value",
@@ -135,7 +136,7 @@ def test_more_secret_names_are_hidden_and_refused(vars_file, capsys, name):
     assert main(["config", "set", name, "x"]) == 2
 
 
-@pytest.mark.parametrize("name", ["review_openai_max_completion_tokens", "review_author", "agent_family"])
+@pytest.mark.parametrize("name", ["review_openai_max_completion_tokens", "review_output_base", "agent_family"])
 def test_ordinary_names_are_shown(vars_file, capsys, name):
     vars_file.parent.mkdir(parents=True)
     vars_file.write_text(f"{name}: visible\n", encoding="utf-8")
@@ -167,19 +168,27 @@ def test_helpers():
         parse_value("{a: 1}")
     hidden = masked_settings({"auth_token": "t", "list": [{"secret": 1}]})
     assert hidden == {"auth_token": HIDDEN, "list": [{"secret": HIDDEN}]}
-    rendered = render({"review_a": True, "review_b": None, "review_c": [1, 2], "review_d": 0.5})
-    assert rendered == "review_a: true\nreview_b: null\nreview_c: [1, 2]\nreview_d: 0.5"
+    rendered = render({"use_sandbox": True, "post_results": None, "agent_family": [1, 2], "plai_skill": 0.5})
+    assert rendered == "use_sandbox: true\npost_results: null\nagent_family: [1, 2]\nplai_skill: 0.5"
 
 
 def test_list_quotes_strings_yaml_would_misread(vars_file, capsys):
     vars_file.parent.mkdir(parents=True)
     vars_file.write_text(
-        'review_a: "true"\nreview_b: "14"\nreview_c: "x: y"\nreview_d: plain\nreview_e: true\nreview_f: 14\n',
+        'agent_family: "true"\nplai_skill: "14"\nreview_output_base: "x: y"\nreview_extra_notes: plain\n'
+        "review_explore_enabled: true\nreview_log_retention_days: 14\n",
         encoding="utf-8",
     )
     assert main(["config", "list"]) == 0
     out = capsys.readouterr().out
-    for line in ('review_a: "true"', 'review_b: "14"', 'review_c: "x: y"', "review_d: plain", "review_e: true"):
+    for line in (
+        'agent_family: "true"',
+        'plai_skill: "14"',
+        'review_output_base: "x: y"',
+        "review_extra_notes: plain",
+        "review_explore_enabled: true",
+        "review_log_retention_days: 14",
+    ):
         assert line in out
 
 
@@ -211,11 +220,14 @@ def test_remove_takes_out_one_item(vars_file):
 
 def test_unknown_settings_are_listed_with_the_value_hidden(vars_file, capsys):
     vars_file.parent.mkdir(parents=True)
-    vars_file.write_text("my_custom_thing: visible-or-not\nreview_label: shown\n", encoding="utf-8")
+    vars_file.write_text(
+        "my_custom_thing: a\nreview_custom_header: b\nreview_output_base: shown\n", encoding="utf-8"
+    )
     assert main(["config", "list"]) == 0
     out = capsys.readouterr().out
-    assert "visible-or-not" not in out
-    assert f"my_custom_thing: {HIDDEN_UNKNOWN}" in out and "review_label: shown" in out
+    assert f"my_custom_thing: {HIDDEN_UNKNOWN}" in out
+    assert f"review_custom_header: {HIDDEN_UNKNOWN}" in out
+    assert "review_output_base: shown" in out
 
 
 def test_a_key_with_control_characters_is_escaped(vars_file, capsys):
@@ -232,3 +244,8 @@ def test_set_and_add_refuse_an_empty_string(vars_file, capsys, value):
     assert main(["config", "set", "review_label", value]) == 2
     assert main(["config", "add", "review_labels", value]) == 2
     assert not vars_file.exists()
+
+
+def test_a_bad_value_is_not_echoed_in_the_error(vars_file, capsys):
+    assert main(["config", "set", "review_extra_notes", "[unclosed s3cr3t"]) == 2
+    assert "s3cr3t" not in capsys.readouterr().err

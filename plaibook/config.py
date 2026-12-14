@@ -39,14 +39,16 @@ SECRET_NAME = re.compile(
 # camelCase names: githubTokenValue, myApiKey, dbPassword.
 _CAMEL_SECRET = re.compile(
     r"[a-z0-9](?:Token|Secret|Password|Passwd|Passphrase|Credential|Cookie|Session|Bearer|Auth"
-    r"|ApiKey|AccessKey|PrivateKey)(?![a-z])"
+    r"|Key)(?![a-z])"
 )
+# A bare "key" word: github_key, ssh-key, deploy.key.
+_KEY_WORD = re.compile(r"(?i)(?:^|[_.-])keys?(?:[_.-]|$)")
 
 
 def is_secret_name(name: object) -> bool:
     """True when a setting's name looks like it holds a secret."""
     text = str(name)
-    return bool(SECRET_NAME.search(text) or _CAMEL_SECRET.search(text))
+    return bool(SECRET_NAME.search(text) or _CAMEL_SECRET.search(text) or _KEY_WORD.search(text))
 
 
 class ConfigError(Exception):

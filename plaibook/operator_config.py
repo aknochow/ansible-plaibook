@@ -18,6 +18,7 @@ secret-looking name. Writing the file drops YAML comments.
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -52,8 +53,8 @@ def parse_value(text: str) -> Any:
     """A YAML scalar: true, 14, 0.5, openai. Lists and mappings are refused."""
     try:
         value = yaml.safe_load(text)
-    except yaml.YAMLError as exc:
-        raise ConfigError(f"cannot read {text!r} as a value: {exc}") from exc
+    except yaml.YAMLError:
+        raise ConfigError("cannot read the value as YAML. Quote it, for example 'a: b'.") from None
     if value is None or (isinstance(value, str) and not value.strip()):
         raise ConfigError("an empty value would unset the setting. Use plai config remove KEY.")
     if isinstance(value, (dict, list)):
@@ -73,18 +74,50 @@ def validate(key: str, value: Any) -> None:
             raise ConfigError(str(exc)) from exc
 
 
-# list shows a value only for a setting plaibook knows is not a secret. Any
-# other key is listed with its value hidden: name patterns alone kept
-# missing new ways to spell a credential.
-_SHOWN_KEYS = frozenset({"agent_family", "plai_skill", "use_sandbox", "post_results", "cleanup_sandbox_onfail"})
-_SHOWN_PREFIXES = ("review_", "sandbox_")
+# list shows a value only for a setting plaibook defines: a top-level name in
+# the review role's defaults or review.yml's play vars, or one of these. Any other key, including an
+# unknown review_* name, is listed with its value hidden: name patterns
+# alone kept missing new ways to spell a credential.
+# plai's own settings, and ones review.yml reads that the role does not default.
+_SHOWN_KEYS = frozenset(
+    {
+        "agent_family",
+        "plai_skill",
+        "use_sandbox",
+        "post_results",
+        "cleanup_sandbox_onfail",
+        "review_log_retention_days",
+    }
+)
 HIDDEN_UNKNOWN = "(hidden: not a known plaibook setting)"
 _PLAIN_KEY = re.compile(r"[A-Za-z0-9_.-]{1,200}")
+_DEFAULTS = Path("roles") / "review" / "defaults" / "main.yml"
+
+
+@functools.lru_cache(maxsize=1)
+def known_settings() -> frozenset[str]:
+    """Setting names plaibook defines, read from this install's role defaults."""
+    names: set[str] = set()
+    try:
+        from plaibook.playbook import PLAYBOOK_NAME, find_playbook_root
+
+        root = find_playbook_root()
+        defaults = yaml.safe_load((root / _DEFAULTS).read_text(encoding="utf-8"))
+        plays = yaml.safe_load((root / PLAYBOOK_NAME).read_text(encoding="utf-8"))
+    except Exception:  # no playbook tree: only the fixed names are shown
+        return _SHOWN_KEYS
+    if isinstance(defaults, dict):
+        names.update(str(key) for key in defaults)
+    for play in plays if isinstance(plays, list) else []:
+        play_vars = play.get("vars") if isinstance(play, dict) else None
+        if isinstance(play_vars, dict):
+            names.update(str(key) for key in play_vars)
+    return _SHOWN_KEYS | frozenset(names)
 
 
 def shown(key: object) -> bool:
     text = str(key)
-    return (text in _SHOWN_KEYS or text.startswith(_SHOWN_PREFIXES)) and not is_secret_name(text)
+    return text in known_settings() and not is_secret_name(text)
 
 
 def _key_text(key: object) -> str:

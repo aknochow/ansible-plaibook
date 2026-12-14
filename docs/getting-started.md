@@ -150,12 +150,13 @@ plai config remove review_log_retention_days       # unset
 ```
 
 `plai config set plai_skill enabled|disabled` is the same as
-`plai skill enable|disable`. `list` shows a value only for a known
-plaibook setting (`agent_family`, `plai_skill`, `use_sandbox`,
-`post_results`, and `review_*` and `sandbox_*` names); any other key is
-listed with its value hidden. A setting whose name looks secret (an API
-key, token, password, in any spelling such as `githubToken`) is never
-printed and cannot be set: keep secrets in the environment. `-e` still wins over the file. Writing the file drops
+`plai skill enable|disable`. `list` shows a value only for a setting
+plaibook defines (one in the review role's defaults or `review.yml`'s
+play vars, or a plai setting such as `review_log_retention_days`); any
+other key, including an unknown `review_*` name, is listed with its value
+hidden. A setting whose name looks secret (an API key, token, password,
+in any spelling such as `githubToken` or `ssh_key`) is never printed and
+cannot be set: keep secrets in the environment. `-e` still wins over the file. Writing the file drops
 YAML comments.
 Re-reviewing the same SHA is a $0 cache hit unless you pass `-f` /
 `--force`.
