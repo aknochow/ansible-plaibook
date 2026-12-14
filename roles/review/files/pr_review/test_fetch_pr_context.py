@@ -433,3 +433,10 @@ def test_new_gitlab_blocking_statuses_and_unmapped_warning(capsys):
     assert capsys.readouterr().err == ""
     assert gitlab_merge_state({"detailed_merge_status": "brand_new_status"})["state"] == "unknown"
     assert "brand_new_status" in capsys.readouterr().err
+
+
+def test_gitlab_policies_denied_is_blocked(capsys):
+    from fetch_pr_context import gitlab_merge_state
+
+    assert gitlab_merge_state({"detailed_merge_status": "policies_denied"})["state"] == "blocked"
+    assert capsys.readouterr().err == ""

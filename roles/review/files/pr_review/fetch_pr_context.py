@@ -199,6 +199,7 @@ _GITLAB_MERGE_STATES = {
     "locked_lfs_files": "blocked",
     "title_regex": "blocked",
     "merge_time": "blocked",
+    "policies_denied": "blocked",
 }
 # Values that mean the forge has not finished computing the state yet.
 _STILL_COMPUTING = frozenset({"", "unknown", "checking", "unchecked", "preparing", "approvals_syncing"})
