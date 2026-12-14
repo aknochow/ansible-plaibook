@@ -36,9 +36,9 @@ SECRET_NAME = re.compile(
     r"(?i)(api[_.-]?key|access[_.-]?key|private[_.-]?key|secret|password|passwd|passphrase|credential"
     r"|bearer|cookie|session|auth(?:orization)?(?:[_.-]|$)|(?:^|[_.-])token(?:[_.-]|$)|token$|^token)"
 )
-# camelCase names: githubTokenValue, myApiKey, dbPassword.
+# camelCase names: githubTokenValue, myApiKey, dbPassword, SSHKey.
 _CAMEL_SECRET = re.compile(
-    r"[a-z0-9](?:Token|Secret|Password|Passwd|Passphrase|Credential|Cookie|Session|Bearer|Auth"
+    r"[A-Za-z0-9](?:Token|Secret|Password|Passwd|Passphrase|Credential|Cookie|Session|Bearer|Auth"
     r"|Key)(?![a-z])"
 )
 # A bare "key" word: github_key, ssh-key, deploy.key.

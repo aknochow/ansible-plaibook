@@ -79,24 +79,24 @@ def test_set_plai_skill_is_plai_skill_enable(vars_file, monkeypatch):
 
 
 def test_add_and_remove_list_items(vars_file, capsys):
-    assert main(["config", "add", "tags", "a"]) == 0
-    assert main(["config", "add", "tags", "b"]) == 0
-    assert main(["config", "add", "tags", "a"]) == 0
+    assert main(["config", "add", "review_neutralization_org_patterns", "a"]) == 0
+    assert main(["config", "add", "review_neutralization_org_patterns", "b"]) == 0
+    assert main(["config", "add", "review_neutralization_org_patterns", "a"]) == 0
     assert "Nothing changed" in capsys.readouterr().out
-    assert _read(vars_file)["tags"] == ["a", "b"]
-    assert main(["config", "remove", "tags", "a"]) == 0
-    assert _read(vars_file)["tags"] == ["b"]
-    assert main(["config", "remove", "tags"]) == 0
-    assert "tags" not in _read(vars_file)
-    assert main(["config", "remove", "tags"]) == 0
+    assert _read(vars_file)["review_neutralization_org_patterns"] == ["a", "b"]
+    assert main(["config", "remove", "review_neutralization_org_patterns", "a"]) == 0
+    assert _read(vars_file)["review_neutralization_org_patterns"] == ["b"]
+    assert main(["config", "remove", "review_neutralization_org_patterns"]) == 0
+    assert "review_neutralization_org_patterns" not in _read(vars_file)
+    assert main(["config", "remove", "review_neutralization_org_patterns"]) == 0
     assert "not set" in capsys.readouterr().out
 
 
 def test_add_refuses_a_scalar_setting(vars_file, capsys):
-    assert main(["config", "set", "review_label", "one"]) == 0
-    assert main(["config", "add", "review_label", "x"]) == 2
+    assert main(["config", "set", "review_extra_notes", "one"]) == 0
+    assert main(["config", "add", "review_extra_notes", "x"]) == 2
     assert "not a list" in capsys.readouterr().err
-    assert main(["config", "remove", "review_label", "one"]) == 2
+    assert main(["config", "remove", "review_extra_notes", "one"]) == 2
 
 
 def test_list_never_prints_a_secret_value(vars_file, capsys):
@@ -121,7 +121,7 @@ def test_a_broken_file_is_reported(vars_file, capsys):
 
 @pytest.mark.parametrize(
     "name",
-    ["github_key", "ssh-key", "githubKey",
+    ["SSHKey", "AWSSecretKey", "github_key", "ssh-key", "githubKey",
      "githubTokenValue", "dbPassword", "myApiKey", "githubAccessToken", "tokenValue", "AUTHTOKEN",
      "api-key", "github.token", "my-token", "private.key",
      "auth-header",
@@ -194,28 +194,28 @@ def test_list_quotes_strings_yaml_would_misread(vars_file, capsys):
 
 def test_list_items_compare_by_type(vars_file):
     vars_file.parent.mkdir(parents=True)
-    vars_file.write_text("items: [true]\n", encoding="utf-8")
-    assert main(["config", "add", "items", "1"]) == 0
-    assert _read(vars_file)["items"] == [True, 1]
-    assert main(["config", "remove", "items", "1"]) == 0
-    assert _read(vars_file)["items"] == [True]
+    vars_file.write_text("review_neutralization_org_patterns: [true]\n", encoding="utf-8")
+    assert main(["config", "add", "review_neutralization_org_patterns", "1"]) == 0
+    assert _read(vars_file)["review_neutralization_org_patterns"] == [True, 1]
+    assert main(["config", "remove", "review_neutralization_org_patterns", "1"]) == 0
+    assert _read(vars_file)["review_neutralization_org_patterns"] == [True]
 
 
 def test_remove_never_echoes_the_value(vars_file, capsys):
     vars_file.parent.mkdir(parents=True)
-    vars_file.write_text("items: [s3cr3t]\n", encoding="utf-8")
-    assert main(["config", "remove", "items", "s3cr3t"]) == 0
-    assert main(["config", "remove", "items", "s3cr3t"]) == 0
-    assert main(["config", "add", "items", "other"]) == 0
-    assert main(["config", "add", "items", "other"]) == 0
+    vars_file.write_text("review_neutralization_org_patterns: [s3cr3t]\n", encoding="utf-8")
+    assert main(["config", "remove", "review_neutralization_org_patterns", "s3cr3t"]) == 0
+    assert main(["config", "remove", "review_neutralization_org_patterns", "s3cr3t"]) == 0
+    assert main(["config", "add", "review_neutralization_org_patterns", "other"]) == 0
+    assert main(["config", "add", "review_neutralization_org_patterns", "other"]) == 0
     assert "s3cr3t" not in capsys.readouterr().out
 
 
 def test_remove_takes_out_one_item(vars_file):
     vars_file.parent.mkdir(parents=True)
-    vars_file.write_text("items: [a, b, a]\n", encoding="utf-8")
-    assert main(["config", "remove", "items", "a"]) == 0
-    assert _read(vars_file)["items"] == ["b", "a"]
+    vars_file.write_text("review_neutralization_org_patterns: [a, b, a]\n", encoding="utf-8")
+    assert main(["config", "remove", "review_neutralization_org_patterns", "a"]) == 0
+    assert _read(vars_file)["review_neutralization_org_patterns"] == ["b", "a"]
 
 
 def test_unknown_settings_are_listed_with_the_value_hidden(vars_file, capsys):
@@ -241,11 +241,34 @@ def test_a_key_with_control_characters_is_escaped(vars_file, capsys):
 
 @pytest.mark.parametrize("value", ['""', "''", '"  "'])
 def test_set_and_add_refuse_an_empty_string(vars_file, capsys, value):
-    assert main(["config", "set", "review_label", value]) == 2
-    assert main(["config", "add", "review_labels", value]) == 2
+    assert main(["config", "set", "review_extra_notes", value]) == 2
+    assert main(["config", "add", "review_neutralization_org_patterns", value]) == 2
     assert not vars_file.exists()
 
 
 def test_a_bad_value_is_not_echoed_in_the_error(vars_file, capsys):
     assert main(["config", "set", "review_extra_notes", "[unclosed s3cr3t"]) == 2
     assert "s3cr3t" not in capsys.readouterr().err
+
+
+def test_set_and_add_refuse_settings_plaibook_does_not_define(vars_file, capsys):
+    assert main(["config", "set", "review_custom_header", "x"]) == 2
+    assert main(["config", "add", "my_list", "x"]) == 2
+    assert "not a plaibook setting" in capsys.readouterr().err
+    assert not vars_file.exists()
+
+
+def test_a_broken_settings_list_is_an_error_not_a_silent_fallback(vars_file, monkeypatch, tmp_path, capsys):
+    from plaibook import operator_config
+
+    root = tmp_path / "tree"
+    (root / "roles" / "review" / "defaults").mkdir(parents=True)
+    (root / "roles" / "review" / "defaults" / "main.yml").write_text("a: [\n", encoding="utf-8")
+    (root / "review.yml").write_text("- hosts: localhost\n", encoding="utf-8")
+    monkeypatch.setattr("plaibook.playbook.find_playbook_root", lambda *a, **k: root)
+    operator_config.known_settings.cache_clear()
+    try:
+        assert main(["config", "set", "agent_family", "openai"]) == 2
+        assert "settings list" in capsys.readouterr().err
+    finally:
+        operator_config.known_settings.cache_clear()

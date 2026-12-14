@@ -149,7 +149,8 @@ plai config add review_neutralization_org_patterns example-org   # append to a l
 plai config remove review_log_retention_days       # unset
 ```
 
-`plai config set plai_skill enabled|disabled` is the same as
+`set` and `add` change only settings plaibook defines; pass anything
+else with `-e`. `plai config set plai_skill enabled|disabled` is the same as
 `plai skill enable|disable`. `list` shows a value only for a setting
 plaibook defines (one in the review role's defaults or `review.yml`'s
 play vars, or a plai setting such as `review_log_retention_days`); any

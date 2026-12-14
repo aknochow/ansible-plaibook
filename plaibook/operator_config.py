@@ -97,15 +97,17 @@ _DEFAULTS = Path("roles") / "review" / "defaults" / "main.yml"
 @functools.lru_cache(maxsize=1)
 def known_settings() -> frozenset[str]:
     """Setting names plaibook defines, read from this install's role defaults."""
+    from plaibook.playbook import PLAYBOOK_NAME, PlaybookNotFoundError, find_playbook_root
+
     names: set[str] = set()
     try:
-        from plaibook.playbook import PLAYBOOK_NAME, find_playbook_root
-
         root = find_playbook_root()
         defaults = yaml.safe_load((root / _DEFAULTS).read_text(encoding="utf-8"))
         plays = yaml.safe_load((root / PLAYBOOK_NAME).read_text(encoding="utf-8"))
-    except Exception:  # no playbook tree: only the fixed names are shown
+    except (PlaybookNotFoundError, FileNotFoundError):  # no playbook tree: only the fixed names
         return _SHOWN_KEYS
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        raise ConfigError(f"cannot read plaibook's own settings list: {exc}") from exc
     if isinstance(defaults, dict):
         names.update(str(key) for key in defaults)
     for play in plays if isinstance(plays, list) else []:
@@ -187,9 +189,19 @@ def write_vars(settings: Mapping[str, Any], *, path: Path | None = None, env: Ma
     return target
 
 
+def check_known(key: str) -> None:
+    """set and add change only settings plaibook defines."""
+    if key not in known_settings():
+        raise ConfigError(
+            f"{key} is not a plaibook setting. plai config changes only settings the review "
+            "role or plai defines; pass anything else with -e."
+        )
+
+
 def set_value(key: str, text: str, *, env: Mapping[str, str] | None = None) -> tuple[Path, Any]:
     check_key(key)
     check_not_secret(key)
+    check_known(key)
     value = parse_value(text)
     validate(key, value)
     settings = load_vars(env=env)
@@ -206,6 +218,7 @@ def add_value(key: str, text: str, *, env: Mapping[str, str] | None = None) -> t
     """Append to a list setting. Returns the path, the list, and whether it changed."""
     check_key(key)
     check_not_secret(key)
+    check_known(key)
     if key in SINGLE_VALUE:
         raise ConfigError(f"{key} takes one value. Use plai config set {key} VALUE.")
     value = parse_value(text)
