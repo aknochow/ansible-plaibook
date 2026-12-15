@@ -319,6 +319,25 @@ def test_migrate_moves_only_files_inside_review_directories(home, capsys):
     assert "Left in place (not inside a review directory" in capsys.readouterr().out
 
 
+def test_migrate_removes_only_the_directories_it_emptied(home):
+    legacy = home / "reviews"
+    _file(legacy / "org" / "repo" / "main" / "2026-01-02-abc1234" / "findings.md", OLD, "report")
+    (legacy / "drafts" / "empty").mkdir(parents=True)
+    (legacy / "org" / "kept-empty").mkdir()
+    assert main(["prune", "--migrate", "--yes"]) == 0
+    assert not (legacy / "org" / "repo").exists()
+    assert (legacy / "drafts" / "empty").is_dir() and (legacy / "org" / "kept-empty").is_dir()
+
+
+def test_migrated_report_directories_are_private(home):
+    _file(home / "reviews" / "org" / "repo" / "main" / "2026-01-02-abc1234" / "findings.md", OLD, "report")
+    assert main(["prune", "--migrate", "--yes"]) == 0
+    data = home / ".local" / "share" / "ansible-plaibook" / "reviews"
+    review = data / "org" / "repo" / "main" / "2026-01-02-abc1234"
+    for directory in (data / "org", data / "org" / "repo", review.parent, review):
+        assert directory.stat().st_mode & 0o077 == 0, directory
+
+
 def test_planning_errors_fail_the_exit_status(home, tmp_path, capsys):
     real = tmp_path / "real-reviews"
     real.mkdir()

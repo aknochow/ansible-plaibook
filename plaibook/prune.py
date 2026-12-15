@@ -419,7 +419,7 @@ def _make_parents(root: Path, directory: Path, mode: int) -> None:
 
 
 def _move(move: Move, new_root: Path) -> None:
-    _make_parents(new_root, move.dest.parent, 0o755)
+    _make_parents(new_root, move.dest.parent, 0o700)  # reports can hold proprietary code
     if move.dest.exists() or move.dest.is_symlink():
         raise FileExistsError(errno.EEXIST, "exists; kept the old copy", str(move.dest))
     if move.rewrite_from is not None:
@@ -467,21 +467,25 @@ def _merge_ledger(source: Path, dest: Path) -> None:
     source.unlink()
 
 
-def _remove_empty_dirs(root: Path) -> None:
+def _remove_emptied_dirs(root: Path, emptied: set[Path]) -> None:
+    """Remove the directories that moving files out of left empty, from each up to ``root``.
+
+    Other empty directories under ``root`` are the user's, and stay.
+    """
     if not root.is_dir() or root.is_symlink():
         return
-    for current, dirs, _files in os.walk(root, topdown=False, followlinks=False):
-        for name in dirs:
-            path = os.path.join(current, name)
-            if not os.path.islink(path):
-                try:
-                    os.rmdir(path)
-                except OSError:
-                    pass
-    try:
-        os.rmdir(root)
-    except OSError:
-        pass
+    for start in sorted(emptied, key=lambda path: len(path.parts), reverse=True):
+        current = start
+        while current == root or root in current.parents:
+            if current.is_symlink():
+                break
+            try:
+                os.rmdir(current)
+            except OSError:
+                break  # not empty, or not ours to remove
+            if current == root:
+                break
+            current = current.parent
 
 
 def apply(
@@ -523,6 +527,7 @@ def apply(
                 _ledger_record(ledger, host, item)
             except OSError as exc:
                 fail(f"ledger record for {item.path}: {exc}")
+    emptied: set[Path] = set()
     for move in plan.moves:
         try:
             _move(move, reviews)
@@ -530,8 +535,8 @@ def apply(
             fail(f"{move.source}: {exc}")
             continue
         result.moved += 1
-    if plan.moves:
-        _remove_empty_dirs(legacy_reviews)
+        emptied.add(move.source.parent)
+    _remove_emptied_dirs(legacy_reviews, emptied)
     for source, dest, _size in plan.ledger_merges:
         try:
             _merge_ledger(source, dest)
