@@ -10,7 +10,9 @@ json_schema name the dispatch sends (security_review_findings /
 code_review_findings) and model is the requested model id -- so one
 stub file can answer every lens of every model of a multi-model
 dispatch with different findings. A value is one response, or a list of
-responses used in order. A response with failed=true is a fail_json.
+responses used in order. A response with failed=true is a fail_json. A
+response with sleep=<seconds> sleeps first, simulating a lens that never
+finishes within the async budget (Ansible's async limit kills it).
 Each call appends "<key> <model>" to <file>.calls; the lenses run in
 parallel, so an append is atomic (a single short write).
 """
@@ -106,6 +108,13 @@ def main() -> None:
     if isinstance(response, list):
         response = response[min(earlier, len(response) - 1)]
     response = dict(response)
+    # Simulate a lens that never finishes inside the async budget: the
+    # stub sleeps, and Ansible's async limit kills the job.
+    sleep_seconds = response.pop("sleep", None)
+    if isinstance(sleep_seconds, (int, float)) and sleep_seconds > 0:
+        import time
+
+        time.sleep(float(sleep_seconds))
     if response.pop("failed", False):
         module.fail_json(msg=response.pop("msg", "openai chat stub failure"), **response)
         return

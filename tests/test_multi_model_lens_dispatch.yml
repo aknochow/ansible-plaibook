@@ -171,8 +171,9 @@
               evidence: "return True"
               confidence: HIGH
               fix: "Validate the token"
-              replacement: "    if not token:
-        return False"
+              # Explicit \n: a literal folded line break here silently
+              # becomes a space in the parsed string.
+              replacement: "    if not token:\n        return False"
               start_line: 49
         finish_reason: stop
         response: { model: stub-model-d-review-fails }

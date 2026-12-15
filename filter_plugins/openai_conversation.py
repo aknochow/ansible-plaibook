@@ -234,10 +234,11 @@ def openai_endpoint_allows_credential(base_url: str) -> bool:
     """True when provider credentials may be sent to this endpoint.
 
     Policy for the multi-model lens dispatch: HTTPS for any non-loopback
-    host; HTTP only for loopback (a local router such as Ollama or vLLM
-    with the documented dummy OPENAI_API_KEY). A cleartext non-loopback
-    endpoint fails closed -- the wrapper asserts this before dispatch
-    rather than silently sending the key.
+    host; HTTP only for loopback (a local router such as Ollama or vLLM,
+    which receives an automatic non-secret local key -- see
+    ANSIBLE_OPENAI_LOCAL_API_KEY in dispatch_lens_openai_multi.yml). A
+    cleartext non-loopback endpoint fails closed -- the wrapper asserts
+    this before dispatch rather than silently sending the key.
     """
     try:
         parsed = urlsplit(str(base_url or "").strip())

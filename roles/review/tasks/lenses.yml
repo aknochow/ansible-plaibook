@@ -219,8 +219,10 @@
   ansible.builtin.debug:
     msg: >-
       WARNING: {{ review_lens_model_failures | length }} of
-      {{ review_lens_models | length }} lens model(s) failed and their findings
-      are ABSENT from this review: {{ review_lens_model_failures | map(attribute='model') | list | join(', ') }}.
+      {{ review_lens_models | length }} lens model(s) failed; findings from their
+      failed lens(es) are ABSENT from this review, and any salvaged lens's
+      findings are kept:
+      {% for f in review_lens_model_failures %}{{ f.model }} ({{ 'both lenses' if f.lens == 'both' else f.lens ~ ' lens' }}){{ ', ' if not loop.last }}{% endfor %}.
       Details: {{ review_lens_model_failures | to_json }}. Recorded as
       lens_model_failures in summary.json and last_run.json.
 
@@ -327,31 +329,44 @@
 # Surface resolved model (otherwise only in merged findings.md).
 # resolved_model is each dispatch_lens_*.yml's normalized echo of the
 # actually-served model; may differ from the requested alias.
+#
+# Single-dispatch display only: under review_multi_model_dispatch these
+# read the single-model result facts, which the last loop iteration
+# leaves as {} when that model failed early -- the debug would crash
+# the whole target after other models' findings were kept. The
+# multi-model loop prints its own per-model request configs and
+# failure/salvage warnings instead.
 - name: Show which provider/model served the Security agent
+  when: not (review_multi_model_dispatch | bool)
   ansible.builtin.debug:
     msg: >-
       agent_family={{ agent_family }}
       resolved_model={{ security_result.resolved_model }}
 
 - name: Show the Security agent's raw findings
+  when: not (review_multi_model_dispatch | bool)
   ansible.builtin.debug:
     msg: "{{ (security_result.structured | to_nice_json(indent=2)).split('\n') }}"
 
 - name: Show the Security agent's normalized token usage
+  when: not (review_multi_model_dispatch | bool)
   ansible.builtin.debug:
     var: security_result.usage_normalized
 
 - name: Show which provider/model served the Review agent
+  when: not (review_multi_model_dispatch | bool)
   ansible.builtin.debug:
     msg: >-
       agent_family={{ agent_family }}
       resolved_model={{ review_result.resolved_model }}
 
 - name: Show the Review agent's raw findings
+  when: not (review_multi_model_dispatch | bool)
   ansible.builtin.debug:
     msg: "{{ (review_result.structured | to_nice_json(indent=2)).split('\n') }}"
 
 - name: Show the Review agent's normalized token usage
+  when: not (review_multi_model_dispatch | bool)
   ansible.builtin.debug:
     var: review_result.usage_normalized
 

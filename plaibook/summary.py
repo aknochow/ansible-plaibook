@@ -167,11 +167,11 @@ def format_pretty(document: dict[str, Any], *, full: bool = False) -> str:
         if isinstance(failures, list) and failures:
             # Partial multi-model dispatch: the run must never look like
             # full coverage when a model errored and its findings are absent.
-            names = ", ".join(
-                sanitize_display_line(item.get("model") if isinstance(item, dict) else str(item))
-                for item in failures
-            )
-            lines.append(f"  lens model failures ({names}): findings from these model(s) are absent")
+            # Name the failed lens per model -- a salvaged sibling lens's
+            # findings ARE in the report, so "all findings absent" would
+            # be wrong for partial failures.
+            names = ", ".join(_lens_failure_label(item) for item in failures)
+            lines.append(f"  lens model failures ({names}): findings from the failed lens(es) are absent")
 
         guardian_line = _guardian_block_line(document, target)
         if guardian_line:
@@ -621,6 +621,26 @@ def _footer(document: dict[str, Any], targets: list[dict[str, Any]] | None = Non
         if findings_md:
             lines.append(f"  findings.md: {sanitize_display_line(findings_md)}")
     return lines
+
+
+def _lens_failure_label(item: object) -> str:
+    """A failure entry as shown in the CLI: model plus the failed lens.
+
+    Entries carry lens: security | review | both. 'both' means every
+    finding from that model is absent; a single lens means the salvaged
+    sibling's findings ARE present, so the label names the lens rather
+    than claiming the whole model is missing. Legacy entries without a
+    lens field render as the bare model name.
+    """
+    if not isinstance(item, dict):
+        return sanitize_display_line(str(item))
+    label = sanitize_display_line(str(item.get("model") or "unknown model"))
+    lens = str(item.get("lens") or "").strip().lower()
+    if lens == "both":
+        label += " (both lenses)"
+    elif lens in ("security", "review"):
+        label += f" ({lens} lens)"
+    return label
 
 
 def _percent(value: Any) -> str:

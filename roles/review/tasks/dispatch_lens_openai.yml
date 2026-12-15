@@ -124,6 +124,51 @@
       # a partially-failed model.
       failed_when: false
   always:
+    # Collect and build the normalized results HERE, not after the
+    # block: until-retry exhaustion fails the wait task even with
+    # failed_when: false, and without these in always a timed-out lens
+    # would strand its finished sibling's findings (they would never be
+    # collected, so the multi-model wrapper could not salvage them).
+    # Guarded on the wait having registered results; the per-lens
+    # asserts after the block still decide validity.
+    - name: "OpenAI: collect both lens results"
+      when: _openai_lens_jobs.results is defined
+      ansible.builtin.set_fact:
+        _openai_security_raw: "{{ _openai_lens_jobs.results[0] }}"
+        _openai_review_raw: "{{ _openai_lens_jobs.results[1] }}"
+
+    - name: "OpenAI: build the normalized Security result"
+      when: _openai_lens_jobs.results is defined
+      ansible.builtin.set_fact:
+        security_result:
+          structured:
+            findings: "{{ (_openai_security_raw.structured | default({})).findings | default([]) }}"
+            scores: "{{ (_openai_security_raw.structured | default({})).scores | default({}) }}"
+          resolved_model: "{{ (_openai_security_raw.response | default({})).model | default(review_openai_model, true) }}"
+          usage_normalized:
+            input_tokens: "{{ [(_openai_security_raw.usage.prompt_tokens | default(0) | int) - (_openai_security_raw.usage.cached_tokens | default(0) | int), 0] | max }}"
+            output_tokens: "{{ _openai_security_raw.usage.completion_tokens | default(0) | int }}"
+            cache_write_tokens: 0
+            cache_read_tokens: "{{ _openai_security_raw.usage.cached_tokens | default(0) | int }}"
+            thinking_tokens: "{{ (_openai_security_raw.response | default({})) | openai_reasoning_tokens }}"
+            total_tokens: "{{ _openai_security_raw.usage.total_tokens | default(0) | int }}"
+
+    - name: "OpenAI: build the normalized Review result"
+      when: _openai_lens_jobs.results is defined
+      ansible.builtin.set_fact:
+        review_result:
+          structured:
+            findings: "{{ (_openai_review_raw.structured | default({})).findings | default([]) }}"
+            scores: "{{ (_openai_review_raw.structured | default({})).scores | default({}) }}"
+          resolved_model: "{{ (_openai_review_raw.response | default({})).model | default(review_openai_model, true) }}"
+          usage_normalized:
+            input_tokens: "{{ [(_openai_review_raw.usage.prompt_tokens | default(0) | int) - (_openai_review_raw.usage.cached_tokens | default(0) | int), 0] | max }}"
+            output_tokens: "{{ _openai_review_raw.usage.completion_tokens | default(0) | int }}"
+            cache_write_tokens: 0
+            cache_read_tokens: "{{ _openai_review_raw.usage.cached_tokens | default(0) | int }}"
+            thinking_tokens: "{{ (_openai_review_raw.response | default({})) | openai_reasoning_tokens }}"
+            total_tokens: "{{ _openai_review_raw.usage.total_tokens | default(0) | int }}"
+
     - name: "OpenAI: remove the lens job files"
       ansible.builtin.include_tasks: remove_async_lens_jobs.yml
       vars:
@@ -131,40 +176,6 @@
           - "{{ _openai_security_job }}"
           - "{{ _openai_review_job }}"
         async_lens_job_seconds: "{{ openai_lens_async_seconds }}"
-
-- name: "OpenAI: collect both lens results"
-  ansible.builtin.set_fact:
-    _openai_security_raw: "{{ _openai_lens_jobs.results[0] }}"
-    _openai_review_raw: "{{ _openai_lens_jobs.results[1] }}"
-- name: "OpenAI: build the normalized Security result"
-  ansible.builtin.set_fact:
-    security_result:
-      structured:
-        findings: "{{ (_openai_security_raw.structured | default({})).findings | default([]) }}"
-        scores: "{{ (_openai_security_raw.structured | default({})).scores | default({}) }}"
-      resolved_model: "{{ (_openai_security_raw.response | default({})).model | default(review_openai_model, true) }}"
-      usage_normalized:
-        input_tokens: "{{ [(_openai_security_raw.usage.prompt_tokens | default(0) | int) - (_openai_security_raw.usage.cached_tokens | default(0) | int), 0] | max }}"
-        output_tokens: "{{ _openai_security_raw.usage.completion_tokens | default(0) | int }}"
-        cache_write_tokens: 0
-        cache_read_tokens: "{{ _openai_security_raw.usage.cached_tokens | default(0) | int }}"
-        thinking_tokens: "{{ (_openai_security_raw.response | default({})) | openai_reasoning_tokens }}"
-        total_tokens: "{{ _openai_security_raw.usage.total_tokens | default(0) | int }}"
-
-- name: "OpenAI: build the normalized Review result"
-  ansible.builtin.set_fact:
-    review_result:
-      structured:
-        findings: "{{ (_openai_review_raw.structured | default({})).findings | default([]) }}"
-        scores: "{{ (_openai_review_raw.structured | default({})).scores | default({}) }}"
-      resolved_model: "{{ (_openai_review_raw.response | default({})).model | default(review_openai_model, true) }}"
-      usage_normalized:
-        input_tokens: "{{ [(_openai_review_raw.usage.prompt_tokens | default(0) | int) - (_openai_review_raw.usage.cached_tokens | default(0) | int), 0] | max }}"
-        output_tokens: "{{ _openai_review_raw.usage.completion_tokens | default(0) | int }}"
-        cache_write_tokens: 0
-        cache_read_tokens: "{{ _openai_review_raw.usage.cached_tokens | default(0) | int }}"
-        thinking_tokens: "{{ (_openai_review_raw.response | default({})) | openai_reasoning_tokens }}"
-        total_tokens: "{{ _openai_review_raw.usage.total_tokens | default(0) | int }}"
 
 # The normalized results are built BEFORE the per-lens asserts on
 # purpose: the multi-model wrapper (dispatch_lens_openai_multi.yml)

@@ -57,6 +57,7 @@ PLAYBOOKS=(
   "tests/test_merge_findings_string_encoding.yml"
   "tests/test_merge_self_refuted_filter.yml"
   "tests/test_multi_model_lens_dispatch.yml"
+  "tests/test_multi_model_lens_timeout.yml"
   "tests/test_multi_model_single_lens.yml"
   "tests/test_multi_model_validation.yml"
   "tests/test_neutralization_check.yml"
@@ -103,11 +104,15 @@ run_playbook() {
   work="$(mktemp -d "${results}/work.XXXXXX")"
   mkdir -p "${work}/home" "${work}/tmp"
   set +e
-  if [[ "${pb}" == "tests/test_explore_tool_limit.yml" || "${pb}" == "tests/test_verify_boolean_stringification_note.yml" || "${pb}" == "tests/test_verify_provider_failure.yml" || "${pb}" == "tests/test_verify_light_check.yml" || "${pb}" == "tests/test_multi_model_lens_dispatch.yml" || "${pb}" == "tests/test_multi_model_single_lens.yml" ]]; then
+  # The multi-model dispatch tests reach the wrapper's credential
+  # assert, which requires SOME OpenAI key for the non-loopback default
+  # endpoint; the stub never uses it, so any dummy value works.
+  if [[ "${pb}" == "tests/test_explore_tool_limit.yml" || "${pb}" == "tests/test_verify_boolean_stringification_note.yml" || "${pb}" == "tests/test_verify_provider_failure.yml" || "${pb}" == "tests/test_verify_light_check.yml" || "${pb}" == "tests/test_multi_model_lens_dispatch.yml" || "${pb}" == "tests/test_multi_model_lens_timeout.yml" || "${pb}" == "tests/test_multi_model_single_lens.yml" ]]; then
     HOME="${work}/home" TMPDIR="${work}/tmp" ANSIBLE_ASYNC_DIR="${work}/async" \
       ANSIBLE_LIBRARY="${STUB_LIBRARY}${ANSIBLE_LIBRARY:+:${ANSIBLE_LIBRARY}}" \
       VERIFY_PROVIDER_STUB_FILE="${work}/verify_provider_stub.json" \
       OPENAI_CHAT_STUB_FILE="${work}/openai_chat_stub.json" \
+      OPENAI_API_KEY="${OPENAI_API_KEY:-stub-not-used}" \
       ansible-playbook "${pb}" >"${results}/${name}.log" 2>&1
   else
     HOME="${work}/home" TMPDIR="${work}/tmp" ANSIBLE_ASYNC_DIR="${work}/async" \

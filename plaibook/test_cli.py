@@ -2895,7 +2895,7 @@ def test_format_pretty_names_lens_model_failures():
             ],
         }
     )
-    assert "lens model failures (grok-4.7): findings from these model(s) are absent" in text
+    assert "lens model failures (grok-4.7): findings from the failed lens(es) are absent" in text
 
 
 def test_format_pretty_empty_target_failures_do_not_inherit_the_document_list():
@@ -2983,3 +2983,28 @@ def test_footer_has_no_quota_line_without_an_event():
     for event in (None, {}, "five_hour"):
         pretty = format_pretty({"status": "ok", "rate_limit": event, "targets": []})
         assert "quota:" not in pretty
+
+
+def test_format_pretty_names_the_failed_lens_per_model():
+    from plaibook.summary import format_pretty as render
+
+    text = render(
+        {
+            "targets": [
+                {
+                    "target": "org/repo#1",
+                    "verdict": "NEEDS_CHANGES",
+                    "score": 90,
+                    "lens_model_failures": [
+                        {"model": "grok-4.7", "lens": "review", "error": "boom"},
+                        {"model": "gpt-6-luna", "lens": "both", "error": "kaput"},
+                    ],
+                    "findings": [],
+                }
+            ],
+        }
+    )
+    assert (
+        "lens model failures (grok-4.7 (review lens), gpt-6-luna (both lenses)): "
+        "findings from the failed lens(es) are absent" in text
+    )
