@@ -56,12 +56,14 @@
       +        return True
       diff --git a/query.py b/query.py
       +q = "SELECT"
-    # Six models: two succeed with different findings, one fails both
+    # Seven models: two succeed with different findings, one fails both
     # lenses, one fails only the Review lens (Security's findings must
     # be salvaged), one returns structured: null from both lenses (null
-    # is DEFINED), and one returns a structured mapping WITHOUT a
-    # findings key (a mapping, so only full lens-result validation
-    # rejects it as non-coverage) -- exercising every rescue path.
+    # is DEFINED), one returns a structured mapping WITHOUT a findings
+    # key (a mapping), and one returns findings as a string that does
+    # not decode to a list (a string -- so only JSON validation rejects
+    # it at dispatch instead of merge.yml's coercion failing the whole
+    # target) -- exercising every rescue path.
     review_lens_models:
       - stub-model-a
       - stub-model-b
@@ -69,6 +71,7 @@
       - stub-model-d-review-fails
       - stub-model-e-null
       - stub-model-f-no-findings
+      - stub-model-g-bad-findings-string
     _stub_usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120, cached_tokens: 0 }
     _stub_payload:
       security_review_findings@stub-model-a:
@@ -207,6 +210,26 @@
         finish_reason: stop
         response: { model: stub-model-f-no-findings }
         usage: "{{ _stub_usage }}"
+      # findings as a string that does not decode to a list: a string
+      # passes a type-only check, so this must be rejected by JSON
+      # validation at dispatch -- reaching merge.yml's coercion would
+      # fail the whole target instead of recording this model.
+      security_review_findings@stub-model-g-bad-findings-string:
+        structured:
+          findings: "not json at all"
+          scores: { security: 100 }
+          prompt_nonce: stub
+        finish_reason: stop
+        response: { model: stub-model-g-bad-findings-string }
+        usage: "{{ _stub_usage }}"
+      code_review_findings@stub-model-g-bad-findings-string:
+        structured:
+          findings: '{"a": 1}'
+          scores: { functionality: 100, quality: 100 }
+          prompt_nonce: stub
+        finish_reason: stop
+        response: { model: stub-model-g-bad-findings-string }
+        usage: "{{ _stub_usage }}"
 
   tasks:
     - name: Refuse to run without the stub file path
@@ -248,12 +271,13 @@
         that:
           - security_results | length == 3
           - review_results | length == 2
-          - review_lens_model_failures | length == 4
+          - review_lens_model_failures | length == 5
           - review_lens_model_failures | map(attribute='target') | list | unique | list == ['test/multi-model-fixture#9']
           - review_lens_model_failures | selectattr('model', 'equalto', 'stub-model-c-fails') | map(attribute='lens') | list == ['both']
           - review_lens_model_failures | selectattr('model', 'equalto', 'stub-model-d-review-fails') | map(attribute='lens') | list == ['review']
           - review_lens_model_failures | selectattr('model', 'equalto', 'stub-model-e-null') | map(attribute='lens') | list == ['both']
           - review_lens_model_failures | selectattr('model', 'equalto', 'stub-model-f-no-findings') | map(attribute='lens') | list == ['both']
+          - review_lens_model_failures | selectattr('model', 'equalto', 'stub-model-g-bad-findings-string') | map(attribute='lens') | list == ['both']
           - pipeline_agent_calls | selectattr('lens', 'equalto', 'security') | list | length == 3
           - pipeline_agent_calls | selectattr('lens', 'equalto', 'review') | list | length == 2
           - pipeline_agent_calls | map(attribute='model') | list | unique | list | length == 3
@@ -306,7 +330,7 @@
       ansible.builtin.assert:
         that:
           - summary_data.models.lens == ['stub-model-a', 'stub-model-b', 'stub-model-d-review-fails']
-          - summary_data.lens_model_failures | length == 4
+          - summary_data.lens_model_failures | length == 5
           - summary_data.lens_model_failures | selectattr('model', 'equalto', 'stub-model-c-fails') | map(attribute='lens') | list == ['both']
           - summary_data.lens_model_failures | selectattr('model', 'equalto', 'stub-model-d-review-fails') | map(attribute='lens') | list == ['review']
           - summary_data.findings | length == 4
@@ -332,10 +356,10 @@
       ansible.builtin.assert:
         that:
           # The per-target list was reset for target #10 and holds its own failures.
-          - review_lens_model_failures | length == 4
+          - review_lens_model_failures | length == 5
           - review_lens_model_failures | map(attribute='target') | list | unique | list == ['test/multi-model-fixture#10']
           # The run-scoped accumulator holds target #9's failures, target-stamped.
-          - pipeline_lens_model_failures | length == 4
+          - pipeline_lens_model_failures | length == 5
           - pipeline_lens_model_failures | map(attribute='target') | list | unique | list == ['test/multi-model-fixture#9']
           - pipeline_lens_model_failures | selectattr('model', 'equalto', 'stub-model-c-fails') | map(attribute='lens') | list == ['both']
         fail_msg: >-

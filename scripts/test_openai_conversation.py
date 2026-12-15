@@ -579,6 +579,7 @@ class TestOpenaiLensResultValid:
             {"structured": {"findings": [{"file": "a.py", "line": 1}], "scores": {"security": 80}}},
             {"structured": {"findings": [], "scores": {}}},  # empty list: valid clean result
             {"structured": {"findings": '[{"file": "a.py"}]', "scores": {}}},  # JSON-string quirk
+            {"structured": {"findings": "[]", "scores": {}}},  # empty JSON string: clean
         ],
     )
     def test_valid_results(self, result):
@@ -598,6 +599,12 @@ class TestOpenaiLensResultValid:
             "not a result",
             {"structured": {"findings": 42}},  # non-list non-string: malformed at dispatch, not a merge crash
             {"structured": {"findings": {"a": 1}}},
+            # Strings that do not decode to a list: must fail HERE, at
+            # dispatch, so the model is recorded as failed -- reaching
+            # merge.yml's coercion would fail the whole target.
+            {"structured": {"findings": "not json at all"}},
+            {"structured": {"findings": "42"}},  # decodes to a scalar
+            {"structured": {"findings": '{"a": 1}'}},  # decodes to a mapping
         ],
     )
     def test_invalid_results(self, result):

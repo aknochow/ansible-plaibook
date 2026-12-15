@@ -259,11 +259,13 @@ def openai_lens_result_valid(result: object) -> bool:
     The dispatch gates use this instead of testing ``structured`` alone:
     a mapping without a ``findings`` key (or a null one) would otherwise
     pass, be accumulated as coverage, and merge as zero findings --
-    silent non-coverage. ``findings`` may be a list (the schema shape)
-    or a string (the JSON-encoded-string quirk coerce_findings_encoding
-    exists to decode); anything else is malformed here, so the model is
-    recorded as a failure at dispatch time rather than crashing the
-    merge later. An empty list is a valid clean result.
+    silent non-coverage. ``findings`` must be a list (the schema shape)
+    or a JSON-encoded STRING -- and the string must actually decode to
+    a list: a malformed-JSON or scalar-decoding string would otherwise
+    be accumulated and only blow up in merge.yml's coercion, failing the
+    whole target instead of recording that one model as failed. Anything
+    else is invalid here so the per-model dispatch handles it. An empty
+    list is a valid clean result.
     """
     if not isinstance(result, dict):
         return False
@@ -273,7 +275,14 @@ def openai_lens_result_valid(result: object) -> bool:
     findings = structured.get("findings")
     if findings is None:
         return False
-    return isinstance(findings, (list, str))
+    if isinstance(findings, list):
+        return True
+    if isinstance(findings, str):
+        try:
+            return isinstance(json.loads(findings), list)
+        except (json.JSONDecodeError, ValueError):
+            return False
+    return False
 
 
 def openai_is_xai_endpoint(base_url: str) -> bool:
