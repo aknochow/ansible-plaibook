@@ -56,14 +56,17 @@
       +        return True
       diff --git a/query.py b/query.py
       +q = "SELECT"
-    # Four models: two succeed with different findings, one fails both
-    # lenses, and one fails only the Review lens (Security's findings
-    # must be salvaged) -- exercising both rescue paths.
+    # Five models: two succeed with different findings, one fails both
+    # lenses, one fails only the Review lens (Security's findings must
+    # be salvaged), and one returns structured: null from both lenses
+    # -- null is DEFINED, so only a mapping check rejects it as
+    # non-coverage -- exercising every rescue path.
     review_lens_models:
       - stub-model-a
       - stub-model-b
       - stub-model-c-fails
       - stub-model-d-review-fails
+      - stub-model-e-null
     _stub_usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120, cached_tokens: 0 }
     _stub_payload:
       security_review_findings@stub-model-a:
@@ -172,6 +175,19 @@
       code_review_findings@stub-model-d-review-fails:
         failed: true
         msg: stubbed review-lens failure for stub-model-d-review-fails
+      # structured: null is defined but is not coverage: both of this
+      # model's lenses must be rejected and recorded, never read as
+      # "zero findings".
+      security_review_findings@stub-model-e-null:
+        structured: null
+        finish_reason: stop
+        response: { model: stub-model-e-null }
+        usage: "{{ _stub_usage }}"
+      code_review_findings@stub-model-e-null:
+        structured: null
+        finish_reason: stop
+        response: { model: stub-model-e-null }
+        usage: "{{ _stub_usage }}"
 
   tasks:
     - name: Refuse to run without the stub file path
@@ -213,10 +229,11 @@
         that:
           - security_results | length == 3
           - review_results | length == 2
-          - review_lens_model_failures | length == 2
+          - review_lens_model_failures | length == 3
           - review_lens_model_failures | map(attribute='target') | list | unique | list == ['test/multi-model-fixture#9']
           - review_lens_model_failures | selectattr('model', 'equalto', 'stub-model-c-fails') | map(attribute='lens') | list == ['both']
           - review_lens_model_failures | selectattr('model', 'equalto', 'stub-model-d-review-fails') | map(attribute='lens') | list == ['review']
+          - review_lens_model_failures | selectattr('model', 'equalto', 'stub-model-e-null') | map(attribute='lens') | list == ['both']
           - pipeline_agent_calls | selectattr('lens', 'equalto', 'security') | list | length == 3
           - pipeline_agent_calls | selectattr('lens', 'equalto', 'review') | list | length == 2
           - pipeline_agent_calls | map(attribute='model') | list | unique | list | length == 3
@@ -269,7 +286,7 @@
       ansible.builtin.assert:
         that:
           - summary_data.models.lens == ['stub-model-a', 'stub-model-b', 'stub-model-d-review-fails']
-          - summary_data.lens_model_failures | length == 2
+          - summary_data.lens_model_failures | length == 3
           - summary_data.lens_model_failures | selectattr('model', 'equalto', 'stub-model-c-fails') | map(attribute='lens') | list == ['both']
           - summary_data.lens_model_failures | selectattr('model', 'equalto', 'stub-model-d-review-fails') | map(attribute='lens') | list == ['review']
           - summary_data.findings | length == 4
@@ -295,10 +312,10 @@
       ansible.builtin.assert:
         that:
           # The per-target list was reset for target #10 and holds its own failures.
-          - review_lens_model_failures | length == 2
+          - review_lens_model_failures | length == 3
           - review_lens_model_failures | map(attribute='target') | list | unique | list == ['test/multi-model-fixture#10']
           # The run-scoped accumulator holds target #9's failures, target-stamped.
-          - pipeline_lens_model_failures | length == 2
+          - pipeline_lens_model_failures | length == 3
           - pipeline_lens_model_failures | map(attribute='target') | list | unique | list == ['test/multi-model-fixture#9']
           - pipeline_lens_model_failures | selectattr('model', 'equalto', 'stub-model-c-fails') | map(attribute='lens') | list == ['both']
         fail_msg: >-

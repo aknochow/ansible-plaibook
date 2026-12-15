@@ -197,17 +197,17 @@
       # lens_model_failures). Only a run with zero lens results cannot
       # be merged or scored.
       - (security_results | length) + (review_results | length) > 0
-      # Mirrors dispatch_lens_openai.yml's own per-lens assert
-      # (.structured is defined), which single-model mode enforces via
-      # the security_lens_valid/review_lens_valid asserts the
-      # multi-model path skips: the accumulated list must not carry a
-      # lens that "succeeded" at the task level with no structured
-      # output. A result like that cannot reach here (the dispatch
-      # assert fails the model's include, and the wrapper only
-      # accumulates results with structured output), so this failing
-      # means that contract regressed.
-      - security_results | selectattr('structured', 'undefined') | list | length == 0
-      - review_results | selectattr('structured', 'undefined') | list | length == 0
+      # Mirrors dispatch_lens_openai.yml's own per-lens assert (.structured
+      # is a real mapping), which single-model mode enforces via the
+      # security_lens_valid/review_lens_valid asserts the multi-model
+      # path skips: the accumulated list must not carry a lens that
+      # "succeeded" at the task level with null or non-mapping structured
+      # output. Such a result cannot reach here (the dispatch assert
+      # fails the model's include, and the wrapper only accumulates
+      # results whose raw structured output is a mapping), so this
+      # failing means that contract regressed.
+      - security_results | rejectattr('structured', 'mapping') | list | length == 0
+      - review_results | rejectattr('structured', 'mapping') | list | length == 0
     fail_msg: >-
       All {{ review_lens_models | length }} configured lens model(s) failed with no
       lens result at all ({{ review_lens_model_failures | map(attribute='model') | list | join(', ') }}).

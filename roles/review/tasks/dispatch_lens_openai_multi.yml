@@ -23,7 +23,8 @@
 - name: "Multi-model: clear this model's lens result facts"
   # Stale results from an earlier loop iteration must never be
   # salvageable: rescue only appends lenses whose RAW result has
-  # structured output, and a fresh {} has none.
+  # real structured output (a mapping -- null is not coverage), and a
+  # fresh {} has none.
   ansible.builtin.set_fact:
     security_result: {}
     review_result: {}
@@ -118,18 +119,18 @@
       # accumulated (it would claim findings coverage that does not
       # exist).
       ansible.builtin.set_fact:
-        security_results: "{{ security_results + [security_result] if (_openai_security_raw.structured is defined) else security_results }}"
-        review_results: "{{ review_results + [review_result] if (_openai_review_raw.structured is defined) else review_results }}"
+        security_results: "{{ security_results + [security_result] if (_openai_security_raw.structured is defined and _openai_security_raw.structured is mapping) else security_results }}"
+        review_results: "{{ review_results + [review_result] if (_openai_review_raw.structured is defined and _openai_review_raw.structured is mapping) else review_results }}"
         pipeline_agent_calls: >-
           {{ pipeline_agent_calls
              + ([{'target': review_org_repo + '#' + review_number, 'lens': 'security',
                   'model': security_result.resolved_model, 'usage': security_result.usage_normalized,
                   'observed_cost_usd': security_result.observed_cost_usd | default(none)}]
-                if (_openai_security_raw.structured is defined) else [])
+                if (_openai_security_raw.structured is defined and _openai_security_raw.structured is mapping) else [])
              + ([{'target': review_org_repo + '#' + review_number, 'lens': 'review',
                   'model': review_result.resolved_model, 'usage': review_result.usage_normalized,
                   'observed_cost_usd': review_result.observed_cost_usd | default(none)}]
-                if (_openai_review_raw.structured is defined) else []) }}
+                if (_openai_review_raw.structured is defined and _openai_review_raw.structured is mapping) else []) }}
 
     # xai_provider_error_message is the pipeline's generic provider-
     # error sanitizer despite the name: it redacts API keys, gRPC debug
@@ -141,8 +142,8 @@
           {{ review_lens_model_failures + [{
                'target': review_org_repo + '#' + review_number,
                'model': _multi_model_item,
-               'lens': 'review' if ((_openai_security_raw.structured is defined) and not (_openai_review_raw.structured is defined))
-                       else ('security' if ((_openai_review_raw.structured is defined) and not (_openai_security_raw.structured is defined))
+               'lens': 'review' if ((_openai_security_raw.structured is defined and _openai_security_raw.structured is mapping) and not (_openai_review_raw.structured is defined and _openai_review_raw.structured is mapping))
+                       else ('security' if ((_openai_review_raw.structured is defined and _openai_review_raw.structured is mapping) and not (_openai_security_raw.structured is defined and _openai_security_raw.structured is mapping))
                        else 'both'),
                'error': (ansible_failed_result.msg | default('the lens dispatch failed with no message'))
                         | xai_provider_error_message([security_system_prompt, review_system_prompt])
