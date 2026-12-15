@@ -17,7 +17,7 @@
       - "max_turns: {{ review_explore_claude_cli_max_turns | string }}"
       - "tools: [Read, Grep, Glob]"
       - "setting_sources: {{ review_claude_cli_setting_sources | string }}"
-      - "cwd: {{ review_repo_path }}"
+      - "cwd: {{ review_claude_cli_cwd }}"
       - "output_format: json_schema (explore_findings_schema)"
 
 - name: "Claude CLI: dispatch the explore agent (single call runs its own explore loop) (with usage-limit handling)"
@@ -36,7 +36,7 @@
         max_turns: "{{ review_explore_claude_cli_max_turns }}"
         timeout: "{{ review_claude_cli_timeout }}"
         setting_sources: "{{ review_claude_cli_setting_sources }}"
-        cwd: "{{ review_repo_path }}"
+        cwd: "{{ review_claude_cli_cwd }}"
       environment:
         ANTHROPIC_API_KEY: ""
         # Keep the login's claude.ai connectors (Drive, Docs, ...) out of

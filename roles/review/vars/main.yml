@@ -287,3 +287,11 @@ continuity_audit_schema:
       type: string
     prompt_nonce: { type: string }
   required: [verdict, rationale, prompt_nonce]
+
+# Working directory for every claude_cli call. claude_cli runs on the
+# controller (its Read/Grep/Glob are local), so it must get the
+# controller-side checkout, never the in-sandbox copy that
+# review_repo_path names on a sandboxed run. Target resolution sets
+# review_controller_repo_path; it is empty when no controller checkout
+# exists (a sandboxed branch review).
+review_claude_cli_cwd: "{{ review_controller_repo_path | default(review_repo_path) }}"

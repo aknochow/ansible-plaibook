@@ -179,6 +179,9 @@
         - name: Set outputs for the review engine
           ansible.builtin.set_fact:
             review_repo_path: "{{ review_checkout_dir.path }}"
+            # claude_cli runs on the controller: the clone copied into
+            # the sandbox, which stays until the always: cleanup below.
+            review_controller_repo_path: "{{ review_clone_dir_controller.path }}"
             review_target_ref: "{{ _review_merge_base_result.stdout | trim }}"
             review_source_ref: "review-source"
             review_short_sha: "{{ review_clone_result.after[:7] }}"
