@@ -54,6 +54,11 @@ A commit review takes 1 to 3 minutes and a PR review 3 to 10. Give the
 command a timeout of at least 15 minutes, or run it in the background and
 wait for it. A run killed by a timeout prints no JSON.
 
+`plai` needs network access and `~/.config/ansible-plaibook` (and cache).
+If your shell tool runs commands in a sandbox that blocks them (e.g.
+`cannot write .../vars.yml`), run `plai` outside your shell tool's
+sandbox; never pass `plai`'s `--no-sandbox` flag.
+
 ## Read the result
 
 `--json` prints one JSON object. For each entry in `targets`:
