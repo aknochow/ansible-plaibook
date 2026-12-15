@@ -352,3 +352,27 @@ def test_normalize_title_maps_every_missing_flavor_to_one_constant():
         _multi_model_finding(file="t.py", line= 1, severity="Nit", description=""),
     ]
     assert len(dedupe_findings(findings, SEVERITY_POINTS, title_in_key=True)) == 1
+
+
+def test_title_key_tuple_boundaries_prevent_delimiter_collisions():
+    # The Major from the PR review round: a colon-joined key let
+    # (file="a:1", line=2, title="foo") and (file="a", line=1,
+    # title="2:foo") collide into "a:1:2:foo", silently dropping one.
+    # Tuple fields cannot run together; both distinct findings survive.
+    findings = [
+        _multi_model_finding(file="a:1", line=2, severity="Major", description="foo"),
+        _multi_model_finding(file="a", line=1, severity="Minor", description="2:foo"),
+    ]
+    result = dedupe_findings(findings, SEVERITY_POINTS, title_in_key=True)
+    assert len(result) == 2
+    assert {f["file"] for f in result} == {"a:1", "a"}
+
+
+def test_title_key_tuple_still_merges_true_duplicates_case_insensitively():
+    findings = [
+        _multi_model_finding(file="a:1", line=2, severity="Minor", description="Foo"),
+        _multi_model_finding(file="A:1", line=2, severity="Major", description="foo"),
+    ]
+    result = dedupe_findings(findings, SEVERITY_POINTS, title_in_key=True)
+    assert len(result) == 1
+    assert result[0]["severity"] == "Major"

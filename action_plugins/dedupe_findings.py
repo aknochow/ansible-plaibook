@@ -105,6 +105,21 @@ def _survivor_rank(finding: dict, severity_points: dict[str, float]) -> tuple[bo
     return finding.get("evidence_status") != "refuted", severity_points[finding["severity"]]
 
 
+def _lower_key(key):
+    """Case-fold a dedup key: a string as-is, or each tuple element.
+
+    The multi-model key is a TUPLE of (file, line, title): a delimiter-
+    concatenation lets distinct findings collide -- (file="a:1", line=2,
+    title="foo") and (file="a", line=1, title="2:foo") both form
+    "a:1:2:foo" -- silently dropping one. Tuple field boundaries cannot
+    collide. Preserved for strings: the legacy passes' case-insensitive
+    key matching.
+    """
+    if isinstance(key, tuple):
+        return tuple(str(part).lower() for part in key)
+    return key.lower()
+
+
 def _dedupe_by_key(findings: list[dict], key_fn, severity_points: dict[str, float]) -> list[dict]:
     """Keep the best-ranked survivor per key_fn(finding), case-insensitively.
 
@@ -114,10 +129,10 @@ def _dedupe_by_key(findings: list[dict], key_fn, severity_points: dict[str, floa
     finding for the same key still replaces the earlier one's CONTENT,
     but occupies the earlier one's POSITION in the output.
     """
-    best_by_key: dict[str, dict] = {}
-    order: list[str] = []
+    best_by_key: dict = {}
+    order: list = []
     for finding in findings:
-        key = key_fn(finding).lower()
+        key = _lower_key(key_fn(finding))
         if key not in best_by_key:
             order.append(key)
             best_by_key[key] = finding
@@ -165,8 +180,14 @@ def dedupe_findings(
     _validate_findings(findings, severity_points)
 
     if title_in_key:
+        # A TUPLE key, not a colon-joined string: field boundaries in a
+        # delimited string can collide (file="a:1", line=2 vs file="a",
+        # line=1, title="2:..."), silently dropping a distinct finding.
+        # Tuple elements cannot run together.
         line_key_fn = lambda finding: (  # noqa: E731 - mirrors the two named passes below
-            f"{finding['file']}:{finding['line']}:{_normalize_title(finding.get('title') or finding.get('description'))}"
+            finding["file"],
+            finding["line"],
+            _normalize_title(finding.get("title") or finding.get("description")),
         )
     else:
         line_key_fn = lambda finding: f"{finding['file']}:{finding['line']}"  # noqa: E731
