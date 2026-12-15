@@ -92,6 +92,7 @@
   when: not (review_commit_range | bool)
   ansible.builtin.set_fact:
     review_repo_path: "{{ repo_path }}"
+    review_controller_repo_path: "{{ repo_path }}"
     review_source_ref: "{{ _resolved_sha.stdout | trim }}"
     review_target_ref: >-
       {{ (_resolved_sha.stdout | trim) + '^' if _parent_check.rc == 0
@@ -165,6 +166,7 @@
   when: review_commit_range | bool and not (review_range_empty | bool)
   ansible.builtin.set_fact:
     review_repo_path: "{{ repo_path }}"
+    review_controller_repo_path: "{{ repo_path }}"
     review_target_ref: "{{ _range_base_sha.stdout | trim }}"
     review_source_ref: "{{ _range_tip_sha.stdout | trim }}"
     review_range_base_sha: "{{ _range_base_sha.stdout | trim }}"
