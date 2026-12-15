@@ -576,10 +576,36 @@ class TestOpenaiLensResultValid:
     @pytest.mark.parametrize(
         "result",
         [
-            {"structured": {"findings": [{"file": "a.py", "line": 1}], "scores": {"security": 80}}},
+            {
+                "structured": {
+                    "findings": [{"file": "a.py", "line": 1, "severity": "Critical", "evidence": "x"}],
+                    "scores": {"security": 80},
+                }
+            },
             {"structured": {"findings": [], "scores": {}}},  # empty list: valid clean result
-            {"structured": {"findings": '[{"file": "a.py"}]', "scores": {}}},  # JSON-string quirk
+            {  # JSON-string quirk
+                "structured": {
+                    "findings": '[{"file": "a.py", "line": 1, "severity": "Nit", "evidence": "x"}]',
+                    "scores": {},
+                }
+            },
             {"structured": {"findings": "[]", "scores": {}}},  # empty JSON string: clean
+            # Entries carrying merge's required keys with a known severity.
+            {
+                "structured": {
+                    "findings": [
+                        {
+                            "file": "a.py",
+                            "line": 1,
+                            "severity": "Major",
+                            "evidence": "e",
+                            "confidence": "HIGH",
+                            "fix": "f",
+                        }
+                    ],
+                    "scores": {},
+                }
+            },
         ],
     )
     def test_valid_results(self, result):
@@ -605,6 +631,15 @@ class TestOpenaiLensResultValid:
             {"structured": {"findings": "not json at all"}},
             {"structured": {"findings": "42"}},  # decodes to a scalar
             {"structured": {"findings": '{"a": 1}'}},  # decodes to a mapping
+            # Malformed entries: must fail at dispatch, not at merge.
+            {"structured": {"findings": [42]}},  # non-dict entry
+            {"structured": {"findings": [{"file": "a.py", "line": 1}]}},  # missing severity/evidence
+            {  # unknown severity
+                "structured": {
+                    "findings": [{"file": "a.py", "line": 1, "severity": "critical", "evidence": "x"}]
+                }
+            },
+            {"structured": {"findings": '[42]'}},  # bad entry via JSON string
         ],
     )
     def test_invalid_results(self, result):

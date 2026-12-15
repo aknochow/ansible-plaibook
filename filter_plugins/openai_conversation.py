@@ -253,6 +253,30 @@ def openai_endpoint_allows_credential(base_url: str) -> bool:
     return _hostname_is_loopback(host)
 
 
+# The lens-result validity check mirrors dedupe_findings.py's required
+# keys and the response_format schema's severity enum: severity_points
+# (merge time) and _finding_item (vars/main.yml) both use exactly these
+# four severities. Keep the three lists in sync deliberately -- a
+# severity outside the set would otherwise pass dispatch and fail the
+# whole target's merge instead of recording one failed model.
+_LENS_SEVERITIES = frozenset(("Critical", "Major", "Minor", "Nit"))
+_LENS_REQUIRED_FINDING_KEYS = frozenset(("file", "line", "severity", "evidence"))
+
+
+def _findings_list_valid(findings: object) -> bool:
+    """Every entry is a dict with merge's required keys and a known severity."""
+    if not isinstance(findings, list):
+        return False
+    for finding in findings:
+        if not isinstance(finding, dict):
+            return False
+        if not _LENS_REQUIRED_FINDING_KEYS.issubset(finding):
+            return False
+        if finding["severity"] not in _LENS_SEVERITIES:
+            return False
+    return True
+
+
 def openai_lens_result_valid(result: object) -> bool:
     """True when a raw lens result carries the structured findings it promised.
 
@@ -261,11 +285,11 @@ def openai_lens_result_valid(result: object) -> bool:
     pass, be accumulated as coverage, and merge as zero findings --
     silent non-coverage. ``findings`` must be a list (the schema shape)
     or a JSON-encoded STRING -- and the string must actually decode to
-    a list: a malformed-JSON or scalar-decoding string would otherwise
-    be accumulated and only blow up in merge.yml's coercion, failing the
-    whole target instead of recording that one model as failed. Anything
-    else is invalid here so the per-model dispatch handles it. An empty
-    list is a valid clean result.
+    a list. Every ENTRY must then be a dict carrying merge's required
+    keys (file, line, severity, evidence -- see dedupe_findings.py) with
+    a severity in the schema's enum, so malformed entries enter the
+    per-model rescue path here instead of failing the whole target's
+    merge. An empty list is a valid clean result.
     """
     if not isinstance(result, dict):
         return False
@@ -275,14 +299,12 @@ def openai_lens_result_valid(result: object) -> bool:
     findings = structured.get("findings")
     if findings is None:
         return False
-    if isinstance(findings, list):
-        return True
     if isinstance(findings, str):
         try:
-            return isinstance(json.loads(findings), list)
+            findings = json.loads(findings)
         except (json.JSONDecodeError, ValueError):
             return False
-    return False
+    return _findings_list_valid(findings)
 
 
 def openai_is_xai_endpoint(base_url: str) -> bool:
