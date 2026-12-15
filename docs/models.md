@@ -88,9 +88,13 @@ everything else) or, when `OPENAI_BASE_URL` (or
 covers a single server or router serving every model (LiteLLM, Ollama,
 vLLM); it does not cover different servers per model. Supporting
 per-entry endpoints (for example `{model: ..., base_url: ...,
-api_key_env: ...}`) is a planned follow-up. For a local server that
-needs no key, set `OPENAI_API_KEY` to any value — the entry otherwise
-fails for want of a key.
+api_key_env: ...}`) is a planned follow-up.
+
+A loopback endpoint (localhost, 127.x, ::1) never receives a real
+provider credential: the dispatch sends a non-secret local key
+automatically, so a local router that logs requests cannot capture
+your OpenAI key. Set `ANSIBLE_OPENAI_LOCAL_API_KEY` if your local
+server needs a real key of its own.
 
 Merging is **union + verify**: every finding survives dedup (keyed on
 file, line, and normalised description), and the verify stage re-checks

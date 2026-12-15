@@ -202,6 +202,34 @@ def openai_endpoint_display(base_url: str) -> str:
     return f"{parsed.scheme}://{host}" + (f":{port}" if port else "")
 
 
+def _hostname_is_loopback(host: str) -> bool:
+    """Exactly 'localhost' or a real loopback IP; a 127.-looking name is not."""
+    host = (host or "").lower().rstrip(".")
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def openai_is_loopback_endpoint(base_url: str) -> bool:
+    """True for an HTTP(S) endpoint whose host is localhost or a loopback IP.
+
+    Multi-model dispatch sends a NON-SECRET local key to loopback
+    endpoints (see dispatch_lens_openai_multi.yml): a local router or
+    service must never receive, log, or expose the real OpenAI provider
+    credential. Both HTTP and HTTPS loopback endpoints qualify.
+    """
+    try:
+        parsed = urlsplit(str(base_url or "").strip())
+    except ValueError:
+        return False
+    if parsed.scheme.lower() not in ("http", "https"):
+        return False
+    return _hostname_is_loopback(parsed.hostname or "")
+
+
 def openai_endpoint_allows_credential(base_url: str) -> bool:
     """True when provider credentials may be sent to this endpoint.
 
@@ -222,18 +250,7 @@ def openai_endpoint_allows_credential(base_url: str) -> bool:
     host = parsed.hostname
     if not host:
         return False
-    # Strip a terminal FQDN dot (same normalization as the xAI check),
-    # then allow only the exact name "localhost" or a real loopback IP.
-    # ipaddress.is_loopback covers all of 127.0.0.0/8 and ::1; anything
-    # that is not a valid IP (e.g. "127.attacker.example") is rejected,
-    # so a hostname merely STARTING with "127." cannot slip through.
-    host = host.lower().rstrip(".")
-    if host == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
+    return _hostname_is_loopback(host)
 
 
 def openai_is_xai_endpoint(base_url: str) -> bool:
@@ -518,6 +535,7 @@ class FilterModule:
             "openai_is_xai_endpoint": openai_is_xai_endpoint,
             "openai_endpoint_allows_credential": openai_endpoint_allows_credential,
             "openai_endpoint_display": openai_endpoint_display,
+            "openai_is_loopback_endpoint": openai_is_loopback_endpoint,
             "xai_stop_reason": xai_stop_reason,
             "xai_lens_needs_transport_retry": xai_lens_needs_transport_retry,
             "xai_provider_error_message": xai_provider_error_message,

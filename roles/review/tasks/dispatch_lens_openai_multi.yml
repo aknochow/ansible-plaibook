@@ -61,30 +61,33 @@
              | default(lookup('ansible.builtin.env', 'ANSIBLE_OPENAI_BASE_URL'), true)
              | default('https://api.x.ai/v1' if (_multi_model_item is match('(?i)^grok')) else 'https://api.openai.com/v1', true) }}
         openai_base_url: "{{ _multi_entry_base_url }}"
-        # Key selection keyed on the RESOLVED endpoint's host, via the
-        # openai_is_xai_endpoint filter (exact hostname match -- a
-        # prefix regex would also match lookalike hosts such as
-        # api.x.ai.attacker.example and userinfo URLs such as
-        # https://api.x.ai@evil.example, sending the xAI key to a host
-        # that didn't issue it). An xAI credential is only sent when the
-        # request actually goes to api.x.ai; an OpenAI credential only
-        # when it does not.
-        # The empty string here is fine: the dispatch task applies
-        # | default(omit, true) itself, so a missing key fails loudly
-        # at the provider rather than leaking a wrong-provider key.
-        # A self-hosted server that needs no key still needs
-        # OPENAI_API_KEY (or ANSIBLE_OPENAI_API_KEY) set to any value,
-        # because aknochow.openai.chat requires one; see docs/models.md.
+        # Key selection keyed on the RESOLVED endpoint's host, via
+        # unit-tested filters. An xAI credential is only selected on
+        # api.x.ai (exact HTTPS hostname); a LOOPBACK endpoint never
+        # receives a real provider credential -- local routers and
+        # services must not be able to log or expose one -- instead it
+        # gets a non-secret local key (override with
+        # ANSIBLE_OPENAI_LOCAL_API_KEY if the local server needs a real
+        # one). Everything else uses the OpenAI chain and fails loudly
+        # when absent.
         openai_api_key: >-
           {{ (
-               lookup('ansible.builtin.env', 'XAI_API_KEY')
-               | default(lookup('ansible.builtin.env', 'GROK_API_KEY'), true)
+               lookup('ansible.builtin.env', 'ANSIBLE_OPENAI_LOCAL_API_KEY')
+               | default('local-multi-model', true)
              )
-             if (_multi_entry_base_url | openai_is_xai_endpoint)
+             if (_multi_entry_base_url | openai_is_loopback_endpoint)
              else (
-               lookup('ansible.builtin.env', 'OPENAI_API_KEY')
-               | default(lookup('ansible.builtin.env', 'ANSIBLE_OPENAI_API_KEY'), true)
-             ) }}
+               (
+                 lookup('ansible.builtin.env', 'XAI_API_KEY')
+                 | default(lookup('ansible.builtin.env', 'GROK_API_KEY'), true)
+               )
+               if (_multi_entry_base_url | openai_is_xai_endpoint)
+               else (
+                 lookup('ansible.builtin.env', 'OPENAI_API_KEY')
+                 | default(lookup('ansible.builtin.env', 'ANSIBLE_OPENAI_API_KEY'), true)
+               )
+             )
+          }}
 
     - name: "Multi-model: accumulate {{ _multi_model_item }}'s normalized lens results"
       ansible.builtin.set_fact:

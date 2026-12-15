@@ -530,3 +530,41 @@ class TestOpenaiEndpointDisplay:
         from openai_conversation import openai_endpoint_display
 
         assert openai_endpoint_display("http://[::1") == "<redacted endpoint>"
+
+
+class TestOpenaiIsLoopbackEndpoint:
+    """Loopback endpoints get a non-secret local key, never a provider key."""
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://localhost:11434/v1",
+            "https://localhost:8000/v1",  # HTTPS loopback too
+            "http://127.0.0.1:8000/v1",
+            "https://127.1.2.3:9000/v1",  # all of 127.0.0.0/8
+            "http://[::1]:8080/v1",
+            "http://localhost.:8000/v1",
+        ],
+    )
+    def test_loopback_endpoints(self, url):
+        from openai_conversation import openai_is_loopback_endpoint
+
+        assert openai_is_loopback_endpoint(url) is True
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://api.openai.com/v1",
+            "https://api.x.ai/v1",
+            "http://192.168.1.5:8000/v1",  # LAN is not loopback
+            "http://127.attacker.example/v1",
+            "http://localhost.evil.example/v1",
+            "ftp://localhost/x",
+            "",
+            None,
+        ],
+    )
+    def test_non_loopback_endpoints(self, url):
+        from openai_conversation import openai_is_loopback_endpoint
+
+        assert openai_is_loopback_endpoint(url) is False
