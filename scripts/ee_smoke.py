@@ -3,7 +3,15 @@
 
 Host side (``python scripts/ee_smoke.py --image plaibook-ee:smoke``) runs
 the checks inside the image, then compares installed collection versions
-with galaxy.yml at each collections-requirements.yml pin.
+with galaxy.yml at each collections-requirements.yml pin. With
+``--revision SHA`` it also requires the image's
+``org.opencontainers.image.revision`` label to be that commit, so a consumer
+can fetch the source the image was built from.
+
+Inside the image it runs ``ansible-playbook review.yml --syntax-check`` on
+this checkout. Loading the playbook resolves every module the play names,
+so a collection review.yml calls but the image lacks fails here, with
+"couldn't resolve module/action", instead of in a user's first review.
 
 ``--inside`` is the in-image half. It uses only the standard library.
 """
@@ -15,6 +23,7 @@ import importlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,6 +33,9 @@ from pathlib import Path
 from typing import NoReturn
 
 SOURCE_LABEL = "https://github.com/aknochow/ansible-plaibook"
+REVISION_LABEL = "org.opencontainers.image.revision"
+SOURCE_MOUNT = "/plaibook-src"
+_COPY_IGNORE = (".git", ".venv", "node_modules", "__pycache__", ".pytest_cache", ".ruff_cache")
 IMPORTS = (
     "anthropic",
     "claude_agent_sdk",
@@ -88,7 +100,27 @@ def installed_collections() -> dict[str, str]:
     return found
 
 
-def smoke_inside() -> None:
+def syntax_check_review(source: Path) -> None:
+    """``review.yml --syntax-check`` on a writable copy of the mounted checkout."""
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp) / "src"
+        shutil.copytree(source, work, ignore=shutil.ignore_patterns(*_COPY_IGNORE))
+        completed = subprocess.run(
+            ["ansible-playbook", "review.yml", "--syntax-check", "-i", "localhost,"],
+            cwd=work,
+            env={**os.environ, "ANSIBLE_CONFIG": str(work / "ansible.cfg")},
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=COMMAND_TIMEOUT,
+        )
+    if completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout).strip()
+        _fail(f"review.yml --syntax-check failed in the image:\n{detail[-4000:]}")
+    print("review.yml syntax-check ok", file=sys.stderr)
+
+
+def smoke_inside(source: Path | None = None) -> None:
     uid = os.getuid()
     if uid != 1000:
         _fail(f"image uid is {uid}, expected 1000")
@@ -126,6 +158,9 @@ def smoke_inside() -> None:
         completed = _run(["ansible-playbook", str(playbook), "-i", "localhost,", "-c", "local"])
         if completed.returncode != 0 or "plaibook-ee-smoke" not in completed.stdout:
             _fail("one-task local playbook did not succeed")
+
+    if source is not None:
+        syntax_check_review(source)
 
     print(json.dumps({"collections": installed_collections()}, sort_keys=True))
 
@@ -179,11 +214,15 @@ def image_labels(image: str) -> dict[str, str]:
     return {str(key): str(value) for key, value in labels.items()}
 
 
-def smoke_image(image: str, requirements: Path) -> None:
+def smoke_image(image: str, requirements: Path, revision: str | None = None) -> None:
     labels = image_labels(image)
     source = labels.get("org.opencontainers.image.source")
     if source != SOURCE_LABEL:
         _fail(f"org.opencontainers.image.source is {source!r}")
+    if revision is not None:
+        built_from = labels.get(REVISION_LABEL)
+        if built_from != revision:
+            _fail(f"{REVISION_LABEL} is {built_from!r}, expected {revision!r}")
 
     script = Path(__file__).resolve()
     completed = _run(
@@ -193,10 +232,14 @@ def smoke_image(image: str, requirements: Path) -> None:
             "--rm",
             "-v",
             f"{script}:/ee_smoke.py:ro",
+            "-v",
+            f"{script.parents[1]}:{SOURCE_MOUNT}:ro",
             image,
             "/usr/bin/python3",
             "/ee_smoke.py",
             "--inside",
+            "--source",
+            SOURCE_MOUNT,
         ],
         timeout=PODMAN_TIMEOUT,
     )
@@ -228,13 +271,22 @@ def main() -> None:
         help="Pin file whose galaxy versions the image must match",
     )
     parser.add_argument("--inside", action="store_true", help="Run the checks inside the image")
+    parser.add_argument(
+        "--revision",
+        help=f"Commit the image's {REVISION_LABEL} label must name",
+    )
+    parser.add_argument(
+        "--source",
+        type=Path,
+        help="With --inside: checkout to run review.yml --syntax-check on",
+    )
     args = parser.parse_args()
     if args.inside:
-        smoke_inside()
+        smoke_inside(args.source)
         return
     if not args.image:
         _fail("--image is required")
-    smoke_image(args.image, args.requirements)
+    smoke_image(args.image, args.requirements, args.revision)
 
 
 if __name__ == "__main__":

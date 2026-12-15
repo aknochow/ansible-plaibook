@@ -389,6 +389,42 @@ that location. When two locations share one folder, status says
 read both `~/.claude/skills` and `~/.agents/skills`; OpenCode logs a
 duplicate-name warning and loads one copy.
 
+## Cleaning up
+
+`plai prune` lists what it would remove, grouped by kind, with sizes,
+and changes nothing. Run it again with `--yes` to remove those files.
+
+```bash
+plai prune                                   # list, change nothing
+plai prune --yes                             # remove what it listed
+plai prune --reports --older-than 90d --yes  # also remove old reports
+plai prune --migrate --yes                   # move ~/reviews and the old ledger
+```
+
+By default it looks only in the cache (`~/.cache/ansible-plaibook`):
+
+- run scratch and clones from killed runs, older than the playbook
+  timeout;
+- task-failure logs, `debug_prompts/`, paired diff files and
+  `last_run.<run_id>.json`, older than `review_log_retention_days`;
+
+`worktree-*` directories are never removed, even when their git
+repository no longer exists: one can still hold uncommitted or
+unpushed work. `plai prune` lists each as kept with the reason, and you
+delete it by hand.
+
+Reports are removed only with `--reports --older-than AGE` (days, like
+`90`, `90d` or `12w`), going by the date in each review's directory
+name. Each removal adds a `pruned` record to the ledger. The ledger
+itself is never removed. `--yes` refuses to run while a `plai review`
+is running.
+
+Reports went to `~/reviews` and the ledger to
+`~/.cache/ansible-plaibook/ledger` before 0.1.37. `--migrate` moves them
+into `~/.local/share/ansible-plaibook` and rewrites the paths in each
+moved `summary.json`. A file that already exists at the destination is
+left where it is and listed.
+
 ### Install from a checkout or another isolated environment
 
 If you want to install this checkout instead of a published package,
