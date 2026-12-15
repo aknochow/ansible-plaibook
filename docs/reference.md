@@ -79,7 +79,7 @@ plaibook follows the XDG Base Directory spec, on macOS too. An XDG variable that
 | `review_run_ledger_dir` | `ANSIBLE_REVIEW_RUN_LEDGER_DIR`, then `$XDG_DATA_HOME/ansible-plaibook/ledger` | One `<host>.jsonl` per machine, one line per run. It was in `~/.cache/ansible-plaibook/ledger` before 0.1.37; new lines go to the new directory. |
 | `review_write_artifact` | `false` | Also writes the report to `artifacts/` in the reviewed checkout, for a CI job that uploads files from its workspace. Off by default, so a local review leaves no files in the repository. |
 
-The cache is `$XDG_CACHE_HOME/ansible-plaibook` (`~/.cache/ansible-plaibook`): clones, logs, collections, the sandbox runtime, and `last_run.<run_id>.json`. Deleting it loses no report and no ledger line.
+The cache is `$XDG_CACHE_HOME/ansible-plaibook` (`~/.cache/ansible-plaibook`): clones, logs, collections, the sandbox runtime, and `last_run.<run_id>.json`. Deleting it loses no report and no ledger line. `plai prune` lists and removes old files from the cache, and old reports with `--reports --older-than`; see [Cleaning up](getting-started.md#cleaning-up).
 
 ## Sandbox/cleanup
 
