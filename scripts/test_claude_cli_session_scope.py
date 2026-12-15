@@ -77,7 +77,7 @@ def test_agent_calls_run_in_the_checkout_under_review():
     # An inherited working directory with Claude Code project config can
     # stall the SDK handshake; every call names the checkout instead.
     for name, _task, args in _agent_calls():
-        assert args.get("cwd") == "{{ review_repo_path }}", name
+        assert args.get("cwd") == "{{ review_claude_cli_cwd }}", name
 
 
 def test_agent_calls_keep_read_only_tools_and_the_default_permission_scope():
@@ -93,3 +93,26 @@ def test_no_settings_source_loads_by_default():
     """user, project or local would load the reviewed checkout's or the host's .claude settings."""
     defaults = yaml.safe_load((ROOT / "roles" / "review" / "defaults" / "main.yml").read_text(encoding="utf-8"))
     assert defaults["review_claude_cli_setting_sources"] == []
+
+
+def _set_facts(name):
+    doc = yaml.safe_load((TASKS / name).read_text(encoding="utf-8")) or []
+    return [task["ansible.builtin.set_fact"] for task in _tasks(doc) if "ansible.builtin.set_fact" in task]
+
+
+def test_claude_cli_cwd_is_the_controller_checkout():
+    """claude_cli runs on the controller, so a sandboxed run must not hand it
+    the in-sandbox path (``/sandbox/...``) that review_repo_path names."""
+    review_vars = yaml.safe_load((ROOT / "roles" / "review" / "vars" / "main.yml").read_text(encoding="utf-8"))
+    assert review_vars["review_claude_cli_cwd"] == (
+        "{{ review_controller_repo_path | default(review_repo_path) }}"
+    )
+    pr_outputs = [facts for facts in _set_facts("resolve_target_pr.yml") if "review_repo_path" in facts]
+    assert pr_outputs, "resolve_target_pr.yml no longer sets review_repo_path"
+    for facts in pr_outputs:
+        assert facts.get("review_controller_repo_path") == "{{ review_clone_dir_controller.path }}"
+    for facts in _set_facts("resolve_commit_refs.yml"):
+        if "review_repo_path" in facts:
+            assert facts.get("review_controller_repo_path") == "{{ repo_path }}"
+    branch = [facts for facts in _set_facts("resolve_target_branch.yml") if "review_repo_path" in facts]
+    assert branch and all("review_delegate_host" in facts.get("review_controller_repo_path", "") for facts in branch)

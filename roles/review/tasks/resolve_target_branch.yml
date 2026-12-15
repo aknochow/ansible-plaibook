@@ -123,6 +123,11 @@
     - name: Set outputs for the review engine
       ansible.builtin.set_fact:
         review_repo_path: "{{ branch_review_checkout_dir.path }}"
+        # A sandboxed branch review clones only inside the sandbox, so
+        # there is no controller checkout for claude_cli.
+        review_controller_repo_path: >-
+          {{ '' if (review_delegate_host | default('') | length > 0)
+             else branch_review_checkout_dir.path }}
         # A whole-branch audit has no base to diff against -- git's
         # well-known empty-tree object as the target (same fallback
         # resolve_target_commit.yml uses for a root commit) makes

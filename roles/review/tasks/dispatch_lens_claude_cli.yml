@@ -62,7 +62,8 @@
 # why 1 turn is not enough and raises error_max_turns instead of
 # failing cleanly.
 #
-# cwd is set explicitly to review_repo_path (the checkout under review)
+# cwd is set explicitly to review_claude_cli_cwd (the controller-side
+# checkout under review; see roles/review/vars/main.yml)
 # rather than left to the calling process's own working directory:
 # confirmed live, claude-agent-sdk's initialize handshake can stall
 # when the CLI subprocess inherits a working directory that carries
@@ -70,7 +71,7 @@
 # passing the path via the module's cwd option instead does not
 # reproduce that stall. review_claude_cli_setting_sources stays at the
 # module's own safe default ([]) regardless of cwd, so pointing cwd at
-# review_repo_path does NOT pull that repo's own CLAUDE.md/skills into
+# that checkout does NOT pull the reviewed repo's own CLAUDE.md/skills into
 # the reviewing session -- see the setting_sources default's own
 # comment for the token-cost and review-integrity reasons that matters.
 #
@@ -82,6 +83,19 @@
 
 # Set before the block, so the cleanup in always never sees a job id
 # from an earlier target.
+# claude_cli runs on the controller, so it needs a checkout there. A
+# sandboxed PR review has one (the clone that was copied into the
+# sandbox); a sandboxed branch review clones only inside the sandbox.
+- name: "Claude CLI: require a controller-side checkout"
+  ansible.builtin.assert:
+    that:
+      - review_claude_cli_cwd | default('', true) | length > 0
+    fail_msg: >-
+      agent_family claude_cli has no controller-side checkout to run in:
+      a sandboxed branch review clones only inside the sandbox. Run this
+      branch review with an API provider, or without the sandbox.
+    quiet: true
+
 - name: "Claude CLI: no lens jobs started yet"
   ansible.builtin.set_fact:
     _claude_cli_security_job: {}
@@ -96,7 +110,7 @@
           'effort: ' + review_claude_cli_effort,
           'max_turns: ' + (review_claude_cli_max_turns | string),
           'setting_sources: ' + (review_claude_cli_setting_sources | string),
-          'cwd: ' + review_repo_path,
+          'cwd: ' + review_claude_cli_cwd,
           'output_format: json_schema (security_findings_schema)',
           '',
           '--- system prompt ---',
@@ -115,7 +129,7 @@
         max_turns: "{{ review_claude_cli_max_turns }}"
         timeout: "{{ review_claude_cli_timeout }}"
         setting_sources: "{{ review_claude_cli_setting_sources }}"
-        cwd: "{{ review_repo_path }}"
+        cwd: "{{ review_claude_cli_cwd }}"
       environment:
         ANTHROPIC_API_KEY: ""
         # Keep the login's claude.ai connectors (Drive, Docs, ...) out of
@@ -132,7 +146,7 @@
           'effort: ' + review_claude_cli_effort,
           'max_turns: ' + (review_claude_cli_max_turns | string),
           'setting_sources: ' + (review_claude_cli_setting_sources | string),
-          'cwd: ' + review_repo_path,
+          'cwd: ' + review_claude_cli_cwd,
           'output_format: json_schema (review_findings_schema)',
           '',
           '--- system prompt ---',
@@ -151,7 +165,7 @@
         max_turns: "{{ review_claude_cli_max_turns }}"
         timeout: "{{ review_claude_cli_timeout }}"
         setting_sources: "{{ review_claude_cli_setting_sources }}"
-        cwd: "{{ review_repo_path }}"
+        cwd: "{{ review_claude_cli_cwd }}"
       environment:
         ANTHROPIC_API_KEY: ""
         # Keep the login's claude.ai connectors (Drive, Docs, ...) out of
