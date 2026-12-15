@@ -180,7 +180,11 @@ def test_pr_workflow_builds_both_arches_and_does_not_push():
     assert "--squash all" in text
     assert '--context "$RUNNER_TEMP/ee-context"' in text
     assert "--file execution-environment.yml" in text
-    assert '--extra-build-cli-args "--platform linux/${{ matrix.arch }}"' in text
+    assert (
+        '--extra-build-cli-args "--platform linux/${{ matrix.arch }}'
+        ' --label org.opencontainers.image.revision=${{ github.sha }}"'
+    ) in text
+    assert 'ee_smoke.py --image plaibook-ee:smoke --revision "$GITHUB_SHA"' in text
     assert "secrets." not in text
     assert text.count(CHECKOUT) == 1
     assert "persist-credentials: false" in text
@@ -219,7 +223,11 @@ def test_publish_workflow_signs_only_on_push_and_release():
     assert "--squash all" in text
     assert '--context "$RUNNER_TEMP/ee-context"' in text
     assert "--file execution-environment.yml" in text
-    assert '--extra-build-cli-args "--platform linux/${{ matrix.arch }}"' in text
+    assert (
+        '--extra-build-cli-args "--platform linux/${{ matrix.arch }}'
+        ' --label org.opencontainers.image.revision=${{ github.sha }}"'
+    ) in text
+    assert 'ee_smoke.py --image plaibook-ee:smoke --revision "$GITHUB_SHA"' in text
     assert "cosign attest" in text
     assert 'syft "docker-archive:${RUNNER_TEMP}/plaibook-ee.tar"' in text
     assert "podman:plaibook-ee:smoke" not in text
@@ -348,3 +356,61 @@ def test_manifest_cli_accepts_an_index():
         ]
     }
     assert arches.missing_platforms(json.loads(json.dumps(sample))) == []
+
+
+def test_publish_smoke_checks_the_published_revision():
+    text = PUBLISH.read_text(encoding="utf-8")
+    assert 'ee_smoke.py --image "${IMAGE}:${TAG}" --revision "$GITHUB_SHA"' in text
+
+
+def test_smoke_rejects_an_image_built_from_another_revision(monkeypatch):
+    smoke = _load_script("ee_smoke")
+    monkeypatch.setattr(
+        smoke,
+        "image_labels",
+        lambda _image: {
+            "org.opencontainers.image.source": smoke.SOURCE_LABEL,
+            smoke.REVISION_LABEL: "faab76d6b990daee737dc537a1db6c662e92830f",
+        },
+    )
+    try:
+        smoke.smoke_image("plaibook-ee:smoke", ROOT / "collections-requirements.yml", "abc1234")
+    except SystemExit as exc:
+        assert exc.code == 1
+    else:
+        raise AssertionError("a wrong revision label must fail the smoke test")
+
+
+def _playbook_source(tmp_path: Path, module: str) -> Path:
+    source = tmp_path / "src"
+    source.mkdir()
+    (source / "ansible.cfg").write_text("[defaults]\n", encoding="utf-8")
+    (source / "review.yml").write_text(
+        "---\n"
+        "- name: syntax-check fixture\n"
+        "  hosts: localhost\n"
+        "  gather_facts: false\n"
+        "  tasks:\n"
+        "    - name: call a module\n"
+        f"      {module}:\n"
+        "        msg: hello\n",
+        encoding="utf-8",
+    )
+    return source
+
+
+def test_syntax_check_passes_for_resolvable_modules(tmp_path):
+    _load_script("ee_smoke").syntax_check_review(_playbook_source(tmp_path, "ansible.builtin.debug"))
+
+
+def test_syntax_check_names_a_module_the_image_lacks(tmp_path, capsys):
+    smoke = _load_script("ee_smoke")
+    try:
+        smoke.syntax_check_review(_playbook_source(tmp_path, "aknochow.removed.bridge"))
+    except SystemExit as exc:
+        assert exc.code == 1
+    else:
+        raise AssertionError("an unresolvable module must fail the syntax check")
+    err = capsys.readouterr().err
+    assert "review.yml --syntax-check failed in the image" in err
+    assert "aknochow.removed.bridge" in err
