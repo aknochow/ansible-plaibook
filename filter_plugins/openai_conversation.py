@@ -272,7 +272,12 @@ def _findings_list_valid(findings: object) -> bool:
             return False
         if not _LENS_REQUIRED_FINDING_KEYS.issubset(finding):
             return False
-        if finding["severity"] not in _LENS_SEVERITIES:
+        severity = finding["severity"]
+        # isinstance first: an unhashable severity (list, mapping) raises
+        # TypeError in the set-membership test, and an exception here
+        # would abort the rescue/salvage path instead of recording this
+        # one model as failed.
+        if not isinstance(severity, str) or severity not in _LENS_SEVERITIES:
             return False
     return True
 

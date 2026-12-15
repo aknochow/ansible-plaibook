@@ -640,6 +640,10 @@ class TestOpenaiLensResultValid:
                 }
             },
             {"structured": {"findings": '[42]'}},  # bad entry via JSON string
+            # Unhashable severities must be REJECTED, not raise: an
+            # exception in the validator would abort the rescue path.
+            {"structured": {"findings": [{"file": "a", "line": 1, "severity": ["Critical"], "evidence": "x"}]}},
+            {"structured": {"findings": [{"file": "a", "line": 1, "severity": {"sev": "Critical"}, "evidence": "x"}]}},
         ],
     )
     def test_invalid_results(self, result):
