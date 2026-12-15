@@ -506,14 +506,17 @@ class TestOpenaiEndpointDisplay:
     @pytest.mark.parametrize(
         "url,expected",
         [
-            ("https://user:secret@api.openai.com/v1", "https://api.openai.com/v1"),
-            ("https://api.x.ai:8443/v1", "https://api.x.ai:8443/v1"),
-            ("http://127.0.0.1:8000/v1", "http://127.0.0.1:8000/v1"),
+            # Userinfo stripped, PATH omitted (it may carry a token).
+            ("https://user:secret@api.openai.com/v1?token=abc", "https://api.openai.com"),
+            ("https://api.x.ai:8443/v1", "https://api.x.ai:8443"),
+            ("http://127.0.0.1:8000/v1", "http://127.0.0.1:8000"),
             ("http://localhost:11434", "http://localhost:11434"),
-            # No hostname to rebuild from: never echo the raw string,
-            # which may carry userinfo credentials into job output.
+            # No hostname, or an unparseable port: fixed placeholder --
+            # the raw text (which may carry credentials) is never echoed.
             ("http://user:secret@", "<redacted endpoint>"),
             ("not a url", "<redacted endpoint>"),
+            ("https://api.openai.com:notaport/v1", "<redacted endpoint>"),
+            ("http://[::1", "<redacted endpoint>"),
             ("", ""),
             (None, ""),
         ],
@@ -526,4 +529,4 @@ class TestOpenaiEndpointDisplay:
     def test_display_of_unparseable_input_never_echoes_it_raw(self):
         from openai_conversation import openai_endpoint_display
 
-        assert openai_endpoint_display("http://[::1") == "<unparseable endpoint>"
+        assert openai_endpoint_display("http://[::1") == "<redacted endpoint>"

@@ -175,27 +175,31 @@ def openai_tool_calls_with_input(tool_calls: list) -> list:
 
 
 def openai_endpoint_display(base_url: str) -> str:
-    """The endpoint URL as safe to print: userinfo stripped, rest intact.
+    """The endpoint's scheme, host, and port only: safe to print.
 
     For failure messages: an operator's OPENAI_BASE_URL may embed
-    credentials as userinfo (https://user:pass@host), and echoing the
-    raw URL into a fail_msg would land those in job output and CI logs.
+    credentials as userinfo (https://user:pass@host) or a token in the
+    path, and echoing the raw URL into a fail_msg would land them in
+    job output and CI logs. The PATH is deliberately omitted and
+    userinfo stripped; a URL with no hostname or an unparseable port
+    renders as a fixed placeholder rather than any raw text.
     """
-    try:
-        parsed = urlsplit(str(base_url or "").strip())
-    except ValueError:
-        return "<unparseable endpoint>"
     if not base_url:
         return ""
+    try:
+        parsed = urlsplit(str(base_url).strip())
+    except ValueError:
+        return "<redacted endpoint>"
     host = parsed.hostname or ""
     if not host:
-        # No hostname to rebuild from (e.g. userinfo-only input such as
-        # http://user:secret@): NEVER echo the raw string -- it may carry
-        # credentials into job output and CI logs.
         return "<redacted endpoint>"
-    port = f":{parsed.port}" if parsed.port else ""
-    path = parsed.path or ""
-    return f"{parsed.scheme}://{host}{port}{path}"
+    try:
+        port = parsed.port
+    except ValueError:
+        # The port text itself is untrusted input; do not let the
+        # exception message echo it.
+        return "<redacted endpoint>"
+    return f"{parsed.scheme}://{host}" + (f":{port}" if port else "")
 
 
 def openai_endpoint_allows_credential(base_url: str) -> bool:
