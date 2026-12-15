@@ -56,6 +56,10 @@
       # Both models' Security lenses succeed with distinct findings;
       # both Review lenses fail, so review_results ends up EMPTY and
       # only the relaxed gate lets the run continue.
+      # Non-blocking severities on purpose: with every Review lens
+      # failed, the organic verdict would be READY_FOR_HUMAN_REVIEW --
+      # the assertion below must prove the FORCED NEEDS_CHANGES from
+      # incomplete coverage, not an organic blocking finding.
       security_review_findings@stub-model-a:
         structured:
           prompt_nonce: stub
@@ -64,7 +68,7 @@
             - lens: Security
               file: auth.py
               line: 42
-              severity: Critical
+              severity: Minor
               description: Token check missing
               evidence: "return True"
               confidence: HIGH
@@ -82,7 +86,7 @@
             - lens: Security
               file: auth.py
               line: 50
-              severity: Major
+              severity: Nit
               description: Second token check missing
               evidence: "return True"
               confidence: HIGH
@@ -153,14 +157,20 @@
         tasks_from: merge
         public: true
 
-    - name: Assert the merged verdict reflects the surviving findings
+    - name: Assert the forced verdict names the absent lens despite non-blocking findings
       ansible.builtin.assert:
         that:
           - deduped_findings | length == 2
+          - review_absent_lenses == ['review']
+          # The findings are Minor/Nit -- the organic verdict would be
+          # READY_FOR_HUMAN_REVIEW; NEEDS_CHANGES here is the forced
+          # incomplete-coverage verdict.
           - review_verdict == 'NEEDS_CHANGES'
         fail_msg: >-
-          Merged single-lens review wrong: {{ deduped_findings | to_json }}, verdict {{ review_verdict }}
-        success_msg: "PASSED: 2 Security findings merged, verdict NEEDS_CHANGES despite zero Review results."
+          Merged single-lens review wrong: {{ deduped_findings | to_json }},
+          absent={{ review_absent_lenses | default('UNDEFINED') | to_json }},
+          verdict {{ review_verdict }}
+        success_msg: "PASSED: 2 non-blocking Security findings merged, verdict FORCED to NEEDS_CHANGES naming the absent review lens."
 
     - name: Clean up the fixture output directory
       ansible.builtin.file:

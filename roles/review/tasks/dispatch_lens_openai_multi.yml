@@ -22,19 +22,29 @@
 
 - name: "Multi-model: clear this model's lens result facts"
   # Stale results from an earlier loop iteration must never be
-  # salvageable: rescue only appends lenses whose RAW result has
-  # real structured output (a mapping -- null is not coverage), and a
-  # fresh {} has none.
+  # salvageable: rescue only appends lenses whose RAW result passes
+  # full validation, and a fresh {} has none. _openai_lens_jobs too --
+  # if THIS model fails before its wait step, dispatch_lens_openai.yml's
+  # always-guard would otherwise read the PREVIOUS model's registered
+  # results and append them a second time under the wrong model.
   ansible.builtin.set_fact:
     security_result: {}
     review_result: {}
     _openai_security_raw: {}
     _openai_review_raw: {}
+    _openai_lens_jobs: {}
 
 # Resolve this model's endpoint and credential ONCE, as facts, so the
 # policy asserts below see exactly what the dispatch will send (an
 # include-vars expression would be evaluated twice and could drift).
+# Both set_facts are no_log: a set_fact echoes its ansible_facts back in
+# the task result, which reaches -v output and callback systems (AAP job
+# events, ARA) -- a base URL can carry credentials and the key IS one,
+# so neither may appear in clear text. The asserts after them check
+# only emptiness and print through openai_endpoint_display (redacted),
+# so no_log loses nothing.
 - name: "Multi-model: resolve {{ _multi_model_item }}'s endpoint"
+  no_log: true
   ansible.builtin.set_fact:
     _multi_entry_base_url: >-
       {{ lookup('ansible.builtin.env', 'OPENAI_BASE_URL')
@@ -42,6 +52,7 @@
          | default('https://api.x.ai/v1' if (_multi_model_item is match('(?i)^grok')) else 'https://api.openai.com/v1', true) }}
 
 - name: "Multi-model: resolve {{ _multi_model_item }}'s API key"
+  no_log: true
   # Key selection keyed on the RESOLVED endpoint's host, via
   # unit-tested filters. An xAI credential is only selected on
   # api.x.ai (exact HTTPS hostname); a LOOPBACK endpoint never
@@ -132,14 +143,15 @@
 
   rescue:
     - name: "Multi-model: salvage {{ _multi_model_item }}'s lens results that did produce structured output"
-      # The wait never fails the play (failed_when: false), so collect
-      # and the normalized builds always run before the per-lens
-      # asserts; a Security success + Review failure therefore leaves a
-      # valid security_result behind. Salvage keyed on the RAW result
-      # passing full lens-result validation (openai_lens_result_valid) --
-      # the normalized build creates an empty .structured for a failed
-      # lens, which must NOT be accumulated (it would claim findings
-      # coverage that does not exist).
+      # dispatch_lens_openai.yml collects and builds the normalized
+      # results in its block's ALWAYS section (even when the wait fails
+      # or retry exhaustion kills it), so a Security success + Review
+      # failure leaves a valid security_result behind. Salvage keyed on
+      # the RAW result passing full lens-result validation
+      # (openai_lens_result_valid) -- the normalized build creates an
+      # empty .structured for a failed lens, which must NOT be
+      # accumulated (it would claim findings coverage that does not
+      # exist).
       ansible.builtin.set_fact:
         security_results: "{{ security_results + [security_result] if (_openai_security_raw | openai_lens_result_valid) else security_results }}"
         review_results: "{{ review_results + [review_result] if (_openai_review_raw | openai_lens_result_valid) else review_results }}"

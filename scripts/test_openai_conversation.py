@@ -455,9 +455,12 @@ class TestOpenaiIsXaiEndpoint:
 class TestOpenaiEndpointAllowsCredential:
     """HTTPS-or-loopback policy for sending provider credentials.
 
-    The Nit from #333's review round: an http:// OPENAI_BASE_URL would
-    silently receive the OpenAI key in cleartext. HTTP is only for
-    loopback (local routers with the documented dummy key).
+    An http:// OPENAI_BASE_URL must never receive a provider key in
+    cleartext. The wrapper (dispatch_lens_openai_multi.yml) resolves the
+    endpoint and key into no_log facts, then asserts this policy BEFORE
+    dispatch; HTTP is only permitted for loopback hosts, which receive
+    an automatic non-secret local key (ANSIBLE_OPENAI_LOCAL_API_KEY
+    overrides it) instead of a provider credential.
     """
 
     @pytest.mark.parametrize(

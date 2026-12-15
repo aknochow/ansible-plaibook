@@ -34,6 +34,20 @@
     _security_lens_results: "{{ security_results if (review_multi_model_dispatch | bool) else [security_result] }}"
     _review_lens_results: "{{ review_results if (review_multi_model_dispatch | bool) else [review_result] }}"
 
+# Which dispatch lenses produced no result for ANY model (multi-model
+# only; single-model dispatch fails the run instead of reaching here
+# with a missing lens). A missing lens means its findings are entirely
+# absent -- its lens scores would compute from zero findings and read
+# as clean 100s -- so the verdict is forced NEEDS_CHANGES below and
+# named in the job output. Byte-compat: [] unless multi-model dispatch
+# is missing a lens.
+- name: Record which dispatch lenses never ran
+  ansible.builtin.set_fact:
+    review_absent_lenses: >-
+      {{ ((['security'] if ((security_results | default([])) | length == 0) else [])
+          + (['review'] if ((review_results | default([])) | length == 0) else []))
+         if (review_multi_model_dispatch | bool) else [] }}
+
 - name: Coerce each Security lens result's findings to a real list, tolerating a JSON-encoded string
   coerce_findings_encoding:
     value: "{{ item.structured.findings | default([]) }}"
@@ -211,6 +225,9 @@
   compute_review_scores:
     findings: "{{ deduped_findings | rejectattr('evidence_status', 'equalto', 'refuted') | list }}"
     severity_points: "{{ severity_points }}"
+    # A dispatch lens with no results from any model forces
+    # NEEDS_CHANGES: incomplete coverage must not read as READY.
+    absent_lenses: "{{ review_absent_lenses | default([]) }}"
   register: score_result
 
 - name: Store the computed scores and verdict
@@ -220,6 +237,19 @@
     score_quality: "{{ score_result.score_quality }}"
     score_overall: "{{ score_result.score_overall }}"
     review_verdict: "{{ score_result.verdict }}"
+
+# Names the absent lens in the job output, not just in summary.json's
+# lens_model_failures: a run whose Review lens never ran reads as
+# NEEDS_CHANGES here, with the reason stated where a human looks first.
+- name: Make an absent dispatch lens visible in the job output
+  when: review_absent_lenses | default([]) | length > 0
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: the {{ review_absent_lenses | join(' and ') }} lens(es) produced no
+      results for any configured model; this review has NO findings from
+      {{ 'them' if (review_absent_lenses | length > 1) else 'it' }} and its
+      verdict is forced to NEEDS_CHANGES for incomplete coverage. The per-model
+      failures are recorded in lens_model_failures.
 
 # The plugin enforces max(10, 100 - sum(points)), so scores should
 # never fall outside [10, 100]. A value outside that range means the
@@ -254,12 +284,18 @@
 # keep-and-annotate) for rendering. Without this filter, this
 # invariant would see the still-Critical/Major severity, expect
 # NEEDS_CHANGES, and fail on any refuted Critical/Major finding.
+#
+# The other direction the invariant allows: review_absent_lenses
+# (multi-model dispatch where one dispatch lens produced no result for
+# any model) forces NEEDS_CHANGES with zero blocking findings, because
+# incomplete coverage must not read as READY.
 - name: Verify the verdict matches the severity invariant
   ansible.builtin.assert:
     that:
       - >-
-        (deduped_findings | rejectattr('evidence_status', 'equalto', 'refuted')
-         | selectattr('severity', 'in', ['Critical', 'Major']) | list | length > 0)
+        ((deduped_findings | rejectattr('evidence_status', 'equalto', 'refuted')
+          | selectattr('severity', 'in', ['Critical', 'Major']) | list | length > 0)
+         or (review_absent_lenses | default([]) | length > 0))
         == (review_verdict == 'NEEDS_CHANGES')
     fail_msg: >-
       review_verdict ({{ review_verdict }}) doesn't match the severity
