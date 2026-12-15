@@ -2,7 +2,7 @@
 type: Guide
 title: Models and reasoning effort
 description: The default model and effort for each provider, which calls each effort setting reaches, and how to change them.
-tags: [models, reasoning-effort, openai, gemini, xai, claude]
+tags: [models, reasoning-effort, openai, gemini, xai, claude, claude_cli]
 status: stable
 ---
 
@@ -34,6 +34,7 @@ to the lenses. The tables below say which.
 | `xai` | `grok-4.7` | `high` | You want a deeper review and accept a higher cost per run. |
 | `gemini` | `gemini-3.6-flash` | thinking `high` | You use the AI Studio free tier or Vertex. |
 | `claude` | `claude-opus-4-6`, verify `claude-haiku-4-5` | no effort setting | You use the Anthropic API or Vertex. |
+| `claude_cli` | the Claude Code default for your plan | `high` | You review your own changes on your own Claude subscription. See [Your own Claude Code login](#your-own-claude-code-login-agent_family-claude_cli). |
 
 On this repository's pull requests, a `gpt-6-luna` review at these
 defaults costs about 0.1 to 1 cent.
@@ -127,17 +128,89 @@ review_gemini_thinking_level: high
 | Lenses and explore | `review_agent_model`, default `claude-opus-4-6` | None. Extended thinking is not enabled on this path. |
 | Verify and the continuity audit | `review_verify_model`, default `claude-haiku-4-5` | None. |
 
-`agent_family: claude_cli` runs the local `claude` CLI on your
-subscription instead of the API. Its effort is `review_claude_cli_effort`,
-default `high`, and it applies to the continuity audit too.
+## Your own Claude Code login (`agent_family: claude_cli`)
+
+`claude_cli` runs Claude Code through the Claude Agent SDK, signed in with
+your own Claude Code login, instead of an API key. It is for your own
+reviews, on your own machine or in CI on your own repositories with your
+own token. This repository's [GitHub review check](github-review-check.md)
+runs openai only; it has no `claude_cli` option.
+
+- **Anyone else, and shared CI, use an API key.** Give other people, and a
+  CI secret shared across repositories or contributors, `agent_family:
+  claude` with `ANTHROPIC_API_KEY` or Vertex. A Claude Code login is tied
+  to the person who signed in.
+- **plaibook never stores, copies or forwards your token.** It does not
+  read your login. The SDK starts the Claude Code binary with your
+  environment, and that binary reads your keychain login or
+  `CLAUDE_CODE_OAUTH_TOKEN` itself. plaibook clears `ANTHROPIC_API_KEY`
+  for these calls, so an API key in your shell cannot bill them.
+- **Choose it explicitly.** The provider prompt only suggests `claude_cli`
+  when `CLAUDE_CODE_OAUTH_TOKEN` is set; it cannot see a keychain login.
+  Set `agent_family: claude_cli` in `~/.config/ansible-plaibook/vars.yml`,
+  or pass `-e agent_family=claude_cli` for one run.
+  `--provider claude_cli` also works, but it saves `claude_cli` as your
+  default in `vars.yml`.
+- **Usage limits.** Calls count against your plan's five-hour and weekly
+  limits, which the Claude apps share. A review that reaches a limit stops
+  with one line naming the window and reset time, and calls no other
+  provider. The footer's `quota:` line shows the last limit event the run
+  saw.
+- **Cost.** `cost_usd` is what the calls would cost on the API
+  (`cost_basis: api_equivalent`). Your subscription is not billed per call.
+- **Thinking tokens.** The SDK counts thinking as output, so
+  `total_thinking_tokens` stays `0`.
+- **Tools and scope.** The lenses and the continuity audit get no tools.
+  Explore and verify get Claude Code's own Read, Grep and Glob, with the
+  checkout under review as the working directory; Claude Code refuses
+  reads outside it. Those tools run on your machine, not in the OpenShell
+  sandbox: see [Sandboxes and agent safety](sandbox-and-agent-safety.md#claude_cli-tools-run-on-the-controller).
+  Every call turns off your login's claude.ai connectors. By default it
+  loads no Claude Code settings (`review_claude_cli_setting_sources: []`),
+  so the reviewed repository's `CLAUDE.md`, hooks and skills do not reach
+  the session.
+
+How it differs from the API providers (`openai`, `xai`, `gemini`,
+`claude`):
+
+| | API providers | `claude_cli` |
+|---|---|---|
+| Credential | an API key or Vertex | your Claude Code login (keychain or `CLAUDE_CODE_OAUTH_TOKEN`) |
+| What a run costs | billed per token; `cost_basis: api` | nothing per call; `cost_usd` is the API equivalent |
+| Limits | the provider's API rate limits | your plan's five-hour and weekly limits; a lens, explore or continuity call that reaches one stops the run; a verify call that reaches one leaves that finding inconclusive |
+| Explore and verify tools | plaibook's own read and search tools | Claude Code's Read, Grep and Glob, inside the SDK |
+| Where those tools run | the OpenShell sandbox when it is on | your machine, in the checkout under review |
+| Tool-call budget | `review_explore_max_tool_calls` | `review_explore_claude_cli_max_turns` and `review_verify_claude_cli_max_turns` |
+| GitHub review check | `openai` | not available |
+
+Its effort is `review_claude_cli_effort`, default `high`, and it applies to
+the continuity audit too. The model variables are
+`review_claude_cli_model`, `review_explore_claude_cli_model` and
+`review_verify_claude_cli_model`. Each is unset by default, so each step
+uses the CLI's default model for your plan.
 
 ## Check what a run used
 
-The review summary names the provider, collection, model, and effort:
+The review summary names the provider, collection, model, and effort.
+When every stage used the same model, the line shows that one model:
 
 ```text
 openai · aknochow.openai@3657a67 · gpt-6-luna · effort lens default, tools none · 5 agents · $0.0055
 ```
+
+When the stages used different models, each is named with its stage:
+
+```text
+openai · aknochow.openai@3657a67 · lens/explore gpt-6-luna, verify claude-haiku-4-5 · effort lens default, tools none
+```
+
+Stages that share a model collapse into one slash-joined group
+(`lens/explore` above). An empty stage list means that stage did not
+run. These are the models the provider actually served, read back from
+the run's own dispatch record, not the configured aliases.
+`summary.json` carries the same attribution in its `models` key
+(`lens`, `verify`, `explore`, `agent`), and every finding in it carries
+a `model` field naming the model that reported it.
 
 `effort lens default` means no lens effort was sent. `tools none` is the
 effort explore and verify used. Every variable on this page, with its

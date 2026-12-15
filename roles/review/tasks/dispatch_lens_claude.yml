@@ -18,90 +18,110 @@
 # Forced tool_choice avoids Vertex's 'structured_outputs' allowlist
 # requirement -- see examples/provider_interop_comparison.yml's header.
 
-# Print request config before async dispatch (async shows only job metadata).
-# Omit api_key (secret); show everything else including rendered system prompt.
-- name: "Claude: show the Security agent's request configuration"
-  ansible.builtin.debug:
-    msg: "{{ [
-      'provider: ' + (claude_provider | string),
-      'region: ' + (claude_vertex_region if (claude_provider | string) == 'vertex' else 'n/a'),
-      'project_id: ' + (claude_vertex_project if (claude_provider | string) == 'vertex' else 'n/a'),
-      'model: ' + review_agent_model,
-      'max_tokens: 8192',
-      'cache_system: true',
-      'tools: [report_findings] (forced via tool_choice)',
-      '',
-      '--- system prompt ---',
-      ] + security_system_prompt.split('\n') }}"
+# The dispatches and the wait run in one block, so its always section
+# removes the jobs' ~/.ansible_async files (prompts, diff and findings)
+# after a success or a failure; see remove_async_lens_jobs.yml. The job
+# facts are cleared first, so a job from an earlier target is not
+# removed twice.
+- name: "Claude: clear the lens job facts"
+  ansible.builtin.set_fact:
+    security_job: {}
+    review_job: {}
 
-- name: "Claude: dispatch the Security agent (async)"
-  aknochow.claude.message:
-    provider: "{{ claude_provider }}"
-    region: "{{ claude_vertex_region if claude_provider == 'vertex' else omit }}"
-    project_id: "{{ claude_vertex_project if claude_provider == 'vertex' else omit }}"
-    api_key: "{{ claude_api_key if claude_provider == 'anthropic' else omit }}"
-    model: "{{ review_agent_model }}"
-    max_tokens: 8192
-    messages:
-      - role: user
-        content: "Review this diff per your instructions."
-    system: "{{ security_system_prompt }}"
-    cache_system: true
-    tools:
-      - name: report_findings
-        description: Report the review findings and lens scores.
-        input_schema: "{{ security_findings_schema }}"
-    tool_choice: { type: tool, name: report_findings }
-  async: 600
-  poll: 0
-  register: security_job
+- name: "Claude: run both lenses, then remove their job files"
+  block:
+    # Print request config before async dispatch (async shows only job metadata).
+    # Omit api_key (secret); show everything else including rendered system prompt.
+    - name: "Claude: show the Security agent's request configuration"
+      ansible.builtin.debug:
+        msg: "{{ [
+          'provider: ' + (claude_provider | string),
+          'region: ' + (claude_vertex_region if (claude_provider | string) == 'vertex' else 'n/a'),
+          'project_id: ' + (claude_vertex_project if (claude_provider | string) == 'vertex' else 'n/a'),
+          'model: ' + review_agent_model,
+          'max_tokens: 8192',
+          'cache_system: true',
+          'tools: [report_findings] (forced via tool_choice)',
+          '',
+          '--- system prompt ---',
+          ] + security_system_prompt.split('\n') }}"
 
-- name: "Claude: show the Review agent's request configuration"
-  ansible.builtin.debug:
-    msg: "{{ [
-      'provider: ' + (claude_provider | string),
-      'region: ' + (claude_vertex_region if (claude_provider | string) == 'vertex' else 'n/a'),
-      'project_id: ' + (claude_vertex_project if (claude_provider | string) == 'vertex' else 'n/a'),
-      'model: ' + review_agent_model,
-      'max_tokens: 8192',
-      'cache_system: true',
-      'tools: [report_findings] (forced via tool_choice)',
-      '',
-      '--- system prompt ---',
-      ] + review_system_prompt.split('\n') }}"
+    - name: "Claude: dispatch the Security agent (async)"
+      aknochow.claude.message:
+        provider: "{{ claude_provider }}"
+        region: "{{ claude_vertex_region if claude_provider == 'vertex' else omit }}"
+        project_id: "{{ claude_vertex_project if claude_provider == 'vertex' else omit }}"
+        api_key: "{{ claude_api_key if claude_provider == 'anthropic' else omit }}"
+        model: "{{ review_agent_model }}"
+        max_tokens: 8192
+        messages:
+          - role: user
+            content: "Review this diff per your instructions."
+        system: "{{ security_system_prompt }}"
+        cache_system: true
+        tools:
+          - name: report_findings
+            description: Report the review findings and lens scores.
+            input_schema: "{{ security_findings_schema }}"
+        tool_choice: { type: tool, name: report_findings }
+      async: 600
+      poll: 0
+      register: security_job
 
-- name: "Claude: dispatch the Review agent (async)"
-  aknochow.claude.message:
-    provider: "{{ claude_provider }}"
-    region: "{{ claude_vertex_region if claude_provider == 'vertex' else omit }}"
-    project_id: "{{ claude_vertex_project if claude_provider == 'vertex' else omit }}"
-    api_key: "{{ claude_api_key if claude_provider == 'anthropic' else omit }}"
-    model: "{{ review_agent_model }}"
-    max_tokens: 8192
-    messages:
-      - role: user
-        content: "Review this diff per your instructions."
-    system: "{{ review_system_prompt }}"
-    cache_system: true
-    tools:
-      - name: report_findings
-        description: Report the review findings and lens scores.
-        input_schema: "{{ review_findings_schema }}"
-    tool_choice: { type: tool, name: report_findings }
-  async: 600
-  poll: 0
-  register: review_job
+    - name: "Claude: show the Review agent's request configuration"
+      ansible.builtin.debug:
+        msg: "{{ [
+          'provider: ' + (claude_provider | string),
+          'region: ' + (claude_vertex_region if (claude_provider | string) == 'vertex' else 'n/a'),
+          'project_id: ' + (claude_vertex_project if (claude_provider | string) == 'vertex' else 'n/a'),
+          'model: ' + review_agent_model,
+          'max_tokens: 8192',
+          'cache_system: true',
+          'tools: [report_findings] (forced via tool_choice)',
+          '',
+          '--- system prompt ---',
+          ] + review_system_prompt.split('\n') }}"
 
-- name: "Claude: wait for both agents to finish"
-  ansible.builtin.async_status:
-    jid: "{{ item.ansible_job_id }}"
-  loop:
-    - "{{ security_job }}"
-    - "{{ review_job }}"
-  register: lens_results
-  until: lens_results.finished
-  retries: 60
-  delay: 5
+    - name: "Claude: dispatch the Review agent (async)"
+      aknochow.claude.message:
+        provider: "{{ claude_provider }}"
+        region: "{{ claude_vertex_region if claude_provider == 'vertex' else omit }}"
+        project_id: "{{ claude_vertex_project if claude_provider == 'vertex' else omit }}"
+        api_key: "{{ claude_api_key if claude_provider == 'anthropic' else omit }}"
+        model: "{{ review_agent_model }}"
+        max_tokens: 8192
+        messages:
+          - role: user
+            content: "Review this diff per your instructions."
+        system: "{{ review_system_prompt }}"
+        cache_system: true
+        tools:
+          - name: report_findings
+            description: Report the review findings and lens scores.
+            input_schema: "{{ review_findings_schema }}"
+        tool_choice: { type: tool, name: report_findings }
+      async: 600
+      poll: 0
+      register: review_job
+
+    - name: "Claude: wait for both agents to finish"
+      ansible.builtin.async_status:
+        jid: "{{ item.ansible_job_id }}"
+      loop:
+        - "{{ security_job }}"
+        - "{{ review_job }}"
+      register: lens_results
+      until: lens_results.finished
+      retries: 60
+      delay: 5
+  always:
+    - name: "Claude: remove the lens job files"
+      ansible.builtin.include_tasks: remove_async_lens_jobs.yml
+      vars:
+        async_lens_jobs:
+          - "{{ security_job }}"
+          - "{{ review_job }}"
+        async_lens_job_seconds: "600"
 
 - name: "Claude: extract lens results"
   ansible.builtin.set_fact:

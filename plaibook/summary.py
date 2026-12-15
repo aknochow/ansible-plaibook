@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
+from datetime import datetime
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -161,6 +162,10 @@ def format_pretty(document: dict[str, Any], *, full: bool = False) -> str:
         cache_line = _cache_hit_line(document, target)
         if cache_line:
             lines.append(cache_line)
+
+        merge_line = _merge_state_line(target)
+        if merge_line:
+            lines.append(merge_line)
 
         if skipped or verdict.upper() == "NOTHING_TO_TRIAGE":
             lines.extend(_skipped_lines(target))
@@ -335,6 +340,44 @@ def _guardian_block_line(document: dict[str, Any], target: dict[str, Any]) -> st
     )
 
 
+def _merge_state_line(target: dict[str, Any]) -> str | None:
+    """Where a PR stands against its base. Informational; the verdict does not use it.
+
+    Clean and unknown print nothing unless the head is behind:
+    the line is there to catch the PR a human would otherwise have to
+    check in the forge's merge box. A behind count is shown whatever the
+    state, because GitHub often has not computed the state yet when the
+    count is already known.
+    """
+    state = target.get("merge_state")
+    if not isinstance(state, dict):
+        return None
+    kind = str(state.get("state") or "")
+    base = sanitize_display_line(state.get("base") or "its base")
+    behind = state.get("behind_by")
+    behind_text = ""
+    if isinstance(behind, int) and not isinstance(behind, bool) and behind > 0:
+        behind_text = f"{behind} commit{'s' if behind != 1 else ''} behind {base}"
+    if kind == "conflicts":
+        text = f"conflicts with {base}" + (f", {behind_text}" if behind_text else "")
+        return f"  merge: {text}. Rebase or merge {base} before merging."
+    if kind == "behind" or behind_text:
+        text = behind_text or f"behind {base}"
+        extra = {
+            "blocked": "; also blocked by branch rules",
+            "unstable": "; some checks are not passing",
+            "draft": "; draft pull request",
+        }.get(kind, "")
+        return f"  merge: {text}{extra}. This review read the head as it is, not merged with {base}."
+    if kind == "blocked":
+        return f"  merge: blocked into {base} (required reviews, checks, or branch rules)."
+    if kind == "draft":
+        return "  merge: draft pull request."
+    if kind == "unstable":
+        return f"  merge: some checks are not passing; it can still merge into {base}."
+    return None
+
+
 def _cache_hit_line(document: dict[str, Any], target: dict[str, Any]) -> str | None:
     if not target.get("cache_hit"):
         return None
@@ -402,19 +445,141 @@ def _short_why(text: str, limit: int = 200) -> str:
 
 
 def _provider_line(document: dict[str, Any]) -> str:
-    """Name the family, collection, models, and effort this run used."""
+    """Name the family, collection, models, and effort this run used.
+
+    With per-stage attribution (last_run's models_by_stage), the models
+    segment reads, e.g., ``lens/explore gpt-6-luna, verify claude-haiku-4-5``
+    -- stages sharing a model collapse into one slash-joined group, and
+    when every stage used the same model the segment is bare model name,
+    byte-identical to the pre-attribution footer (backwards-compat bar
+    for older last_run documents without the key, and for the
+    all-models-equal case). A last_run lacking models_by_stage (written
+    before this field existed) keeps rendering its flat models list
+    unchanged.
+    """
     parts: list[str] = []
     family = document.get("agent_family")
     if family and family != "unknown":
         parts.append(sanitize_display_line(family))
     if document.get("collection"):
         parts.append(sanitize_display_line(document["collection"]))
-    models = document.get("models")
-    if isinstance(models, list) and models:
-        parts.append(", ".join(sanitize_display_line(model) for model in models))
+    stage_models = _stage_models_text(document)
+    if stage_models:
+        parts.append(stage_models)
     if document.get("effort"):
         parts.append(f"effort {sanitize_display_line(document['effort'])}")
     return f"  provider: {' · '.join(parts)}" if parts else ""
+
+
+_STAGE_ORDER = ("lens", "verify", "explore")
+
+
+def _stage_models_text(document: dict[str, Any]) -> str:
+    """The models segment: per-stage when models_by_stage is present, flat otherwise."""
+    by_stage = document.get("models_by_stage")
+    if not isinstance(by_stage, dict):
+        by_stage = {}
+    stages = [
+        (stage, by_stage.get(stage))
+        for stage in _STAGE_ORDER
+        if isinstance(by_stage.get(stage), list) and by_stage.get(stage)
+    ]
+    if not stages:
+        # Fall back to the flat unique-models list (pre-attribution
+        # last_run documents), or nothing at all when neither exists.
+        models = document.get("models")
+        if isinstance(models, list) and models:
+            return ", ".join(sanitize_display_line(model) for model in models)
+        return ""
+    distinct = []
+    for _stage, stage_list in stages:
+        for model in stage_list:
+            if model not in distinct:
+                distinct.append(model)
+    # Union the flat models list (every dispatch, regardless of lens
+    # label) so a call recorded under a lens label outside the stage
+    # map still appears in the footer, bare, rather than silently
+    # dropping the pre-change guarantee that every model that ran is
+    # named. When all stages used the same model this is a duplicate
+    # that dedups away, so the byte-identical bar still holds.
+    for model in document.get("models") or []:
+        if isinstance(model, str) and model and model not in distinct:
+            distinct.append(model)
+    if len(distinct) == 1:
+        # Every stage used the same model: bare name, byte-identical to
+        # the flat footer so identical configurations render unchanged.
+        return sanitize_display_line(distinct[0])
+    groups: list[str] = []
+    for model in distinct:
+        names = [stage for stage, stage_list in stages if model in stage_list]
+        # No mapped stage uses this model: an unlabelled dispatch (see
+        # the union note above). Bare name, no stage prefix.
+        groups.append(
+            f"{'/'.join(names)} {sanitize_display_line(model)}" if names else sanitize_display_line(model)
+        )
+    return ", ".join(groups)
+
+
+def _cost_line(document: dict[str, Any]) -> str:
+    """The cost, what it means on a subscription, and any model with no price.
+
+    A claude_cli run reports what its calls would cost on the API; the
+    subscription is not billed per call. A model with no price on file
+    adds nothing to the figure, so the line names it instead of letting
+    $0.0000 read as free.
+    """
+    cost = document.get("cost_usd")
+    if cost is None or cost == "":
+        return ""
+    try:
+        text = f"${float(cost):.4f}"
+    except (TypeError, ValueError):
+        return f"  cost: {sanitize_display_line(cost)}"
+    notes: list[str] = []
+    if document.get("cost_basis") == "api_equivalent":
+        notes.append("API-equivalent, not billed on the subscription")
+    unpriced = document.get("unpriced_models")
+    if isinstance(unpriced, list) and unpriced:
+        names = ", ".join(sanitize_display_line(model) for model in unpriced)
+        notes.append(f"no price on file for {names}")
+    return f"  cost: {text} ({'; '.join(notes)})" if notes else f"  cost: {text}"
+
+
+_RATE_LIMIT_STATUS_TEXT = {
+    "allowed": "within the limit",
+    "allowed_warning": "near the limit",
+    "rejected": "limit reached",
+}
+
+
+def _quota_line(document: dict[str, Any]) -> str:
+    """The last subscription rate-limit event a claude_cli run saw.
+
+    The CLI sends one at the start of a call and when the status changes,
+    so a missing utilization is common: the line then gives the window
+    and reset time only. Other families have no event, and no line.
+    """
+    event = document.get("rate_limit")
+    if not isinstance(event, dict) or not event:
+        return ""
+    parts: list[str] = []
+    window = event.get("rate_limit_type")
+    parts.append(f"{sanitize_display_line(window)} window" if window else "limit window")
+    status = event.get("status")
+    if status:
+        parts.append(_RATE_LIMIT_STATUS_TEXT.get(status) or sanitize_display_line(status))
+    utilization = event.get("utilization")
+    if isinstance(utilization, (int, float)) and not isinstance(utilization, bool):
+        parts.append(f"{utilization * 100:.0f}% used")
+    resets_at = event.get("resets_at")
+    if isinstance(resets_at, int) and not isinstance(resets_at, bool) and resets_at > 0:
+        try:
+            when = datetime.fromtimestamp(resets_at).astimezone()
+        except (OverflowError, OSError, ValueError):
+            when = None
+        if when is not None:
+            parts.append(f"resets {when.strftime('%Y-%m-%d %H:%M %Z')}")
+    return "  quota: " + ", ".join(parts)
 
 
 def _footer(document: dict[str, Any], targets: list[dict[str, Any]] | None = None) -> list[str]:
@@ -422,12 +587,12 @@ def _footer(document: dict[str, Any], targets: list[dict[str, Any]] | None = Non
     provider = _provider_line(document)
     if provider:
         lines.append(provider)
-    cost = document.get("cost_usd")
-    if cost is not None and cost != "":
-        try:
-            lines.append(f"  cost: ${float(cost):.4f}")
-        except (TypeError, ValueError):
-            lines.append(f"  cost: {sanitize_display_line(cost)}")
+    cost_line = _cost_line(document)
+    if cost_line:
+        lines.append(cost_line)
+    quota_line = _quota_line(document)
+    if quota_line:
+        lines.append(quota_line)
     path = document.get("last_run_path")
     if path:
         lines.append(f"  last_run: {sanitize_display_line(path)}")

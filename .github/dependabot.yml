@@ -9,6 +9,11 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # plai-review.yml calls this repository's own reusable workflow at a
+    # full SHA. That pin moves only after review.checkout has moved and
+    # merged (scripts/move_review_pin.py), so Dependabot must not bump it.
+    ignore:
+      - dependency-name: "aknochow/ansible-plaibook/.github/workflows/plai-review-run.yml"
     groups:
       github-actions:
         patterns:
@@ -18,12 +23,19 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # Dependabot can bump these in execution-environment-requirements.in but
+    # cannot regenerate plaibook/hashed, so its pull requests fail
+    # scripts/test_sdk_pins_match_image.py. bump-provider-sdks.yml moves the
+    # provider SDKs and bump-openshell-pins.yml moves openshell instead.
+    # The names apply to every manifest here, uv.lock included.
+    ignore:
+      - dependency-name: "openai"
+      - dependency-name: "anthropic"
+      - dependency-name: "claude-agent-sdk"
+      - dependency-name: "google-genai"
+      - dependency-name: "xai-sdk"
+      - dependency-name: "openshell"
     groups:
       uv-lock:
         patterns:
           - "*"
-        exclude-patterns:
-          - "openshell"
-      openshell:
-        patterns:
-          - "openshell"

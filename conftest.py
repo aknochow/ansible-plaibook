@@ -34,6 +34,13 @@ def _hermetic_git_config():
 
 
 @pytest.fixture(autouse=True)
+def _default_xdg_data_and_cache(monkeypatch):
+    """A developer's own XDG_DATA_HOME or XDG_CACHE_HOME must not move test paths."""
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _no_pruning_of_the_real_cache(monkeypatch):
     """plai review prunes ~/.cache/ansible-plaibook; never the developer's own during tests.
 

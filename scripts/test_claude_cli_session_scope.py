@@ -73,6 +73,13 @@ def test_agent_calls_clear_the_api_key_and_the_claude_ai_connectors():
         assert env.get("ENABLE_CLAUDEAI_MCP_SERVERS") == "false", name
 
 
+def test_agent_calls_run_in_the_checkout_under_review():
+    # An inherited working directory with Claude Code project config can
+    # stall the SDK handshake; every call names the checkout instead.
+    for name, _task, args in _agent_calls():
+        assert args.get("cwd") == "{{ review_repo_path }}", name
+
+
 def test_agent_calls_keep_read_only_tools_and_the_default_permission_scope():
     for name, _task, args in _agent_calls():
         assert set(args) <= ALLOWED_ARGS, (name, sorted(set(args) - ALLOWED_ARGS))

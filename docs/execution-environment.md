@@ -32,7 +32,7 @@ ansible-navigator run review.yml \
 
 The image sets `PLAIBOOK_EE=1`, and `review.yml` defaults `review_runtime_from_image` to true when it sees it. A job template or navigator run then uses the image's collections and provider SDKs and installs nothing, so it needs no extra var. Without that, `ensure_provider_sdk` would try to install the hashed SDK pin as uid 1000 into the image's root-owned site-packages, and the run would stop before any lens. `-e review_runtime_from_image=false` still forces the per-run installs. An image built before `PLAIBOOK_EE` was added needs `-e review_runtime_from_image=true`.
 
-The provider SDK pins in the image match `plaibook/hashed`, which is what the per-run install uses. `scripts/test_sdk_pins_match_image.py` fails CI when they drift. See [Dependency map](dependency-map.md#execution-environment-pins).
+The provider SDK pins in the image match `plaibook/hashed`, which is what the per-run install uses. `scripts/test_sdk_pins_match_image.py` fails CI when they drift. Dependabot does not bump them; `bump-provider-sdks.yml` moves both together each week. See [Dependency map](dependency-map.md#execution-environment-pins).
 
 Pass the same extra vars you would pass to `ansible-playbook` (`-e review_type=commit`, and so on). GitHub, GitLab, and OpenShell credentials are job inputs. They are not baked into the image. `ssh_proxy.py` and OpenShell certs are not in the image either.
 
@@ -67,7 +67,7 @@ Collections and provider SDKs come from the image. `review_runtime_from_image` (
 | `~/.cache/ansible-plaibook/ee-runs/<run_id>/home` | same path | read-write | The container's `$HOME`, its clones, and its results. Deleted when the run ends. |
 | `~/.cache/ansible-plaibook/ee-runs/<run_id>/runner` | `/runner` | read-write | `ansible-runner` metadata, including an env file with the values below. Deleted when the run ends. |
 | `~/.cache/ansible-plaibook/ee-runs/<run_id>/passwd` | `/etc/passwd` | read-only | Names the host UID with the run home as its home. The image entrypoint would otherwise replace `$HOME`. |
-| `~/reviews`, or `review_output_base` | same path | read-write | Prior rounds and this round's report. |
+| `~/.local/share/ansible-plaibook/reviews`, or `review_output_base` | same path | read-write | Prior rounds and this round's report. |
 | `/etc/ssh/ssh_known_hosts`, when it exists | same path | read-only | `ansible-runner` mounts it. It holds public host keys. |
 
 These are deliberately not mounted: `~/.ssh`, the SSH agent, `~/.cache/ansible-plaibook` itself, the directory you ran `plai` from, and any engine socket. A write to the host cache could change the code the next host review runs. `ansible-runner` always mounts `$HOME/.ssh`, so `plai` starts navigator with `HOME` set to an empty directory that links only the engine's own configuration.
@@ -86,15 +86,15 @@ This step separates the review from the host. It does not separate the provider 
 | `ansible-playbook` in the container and the model modules | Visible |
 | `git`, `gh`, `ai-guardian`, exploration searches, and `CHECKLIST.md` commands in the container | Visible. They run as the same UID, inherit that environment, and can read `/runner/artifacts/*/env.list`. |
 
-The container has unrestricted network egress. A command that gets code execution from PR content can read the selected provider key and forge token and send them anywhere, and can edit `~/reviews`. It cannot reach the host's other keys, SSH keys, or files outside the table. `CHECKLIST.md` is read from the target ref and its commands pass an allowlist, and that is the control on this path. Use a narrowly scoped forge token. An OpenShell sandbox runs those commands away from the keys, and `--ee` does not replace that.
+The container has unrestricted network egress. A command that gets code execution from PR content can read the selected provider key and forge token and send them anywhere, and can edit the reports in `review_output_base`. It cannot reach the host's other keys, SSH keys, or files outside the table. `CHECKLIST.md` is read from the target ref and its commands pass an allowlist, and that is the control on this path. Use a narrowly scoped forge token. An OpenShell sandbox runs those commands away from the keys, and `--ee` does not replace that.
 
 ### Where results land
 
 | Result | Host path |
 |---|---|
 | This run's summary | `~/.cache/ansible-plaibook/last_run.<run_id>.json` |
-| Report and `summary.json` | `review_output_base` (`~/reviews/...`), including the run-scoped `summary.<id>.json` and `findings.<id>.md` |
-| Ledger | One line appended to `~/.cache/ansible-plaibook/ledger/<host>.jsonl`, named for the host and not the container |
+| Report and `summary.json` | `review_output_base` (`~/.local/share/ansible-plaibook/reviews/...`), including the run-scoped `summary.<id>.json` and `findings.<id>.md` |
+| Ledger | One line appended to `~/.local/share/ansible-plaibook/ledger/<host>.jsonl`, named for the host and not the container |
 
 `last_run.json` is not updated by `--ee`. Read the run-scoped file. `plai` treats what the container wrote as untrusted. It refuses a last-run file that links out of the run or a target path outside the reviews directory, and copies only ledger lines carrying this run's ID.
 
@@ -166,4 +166,6 @@ Both workflows label the image `org.opencontainers.image.revision` with the comm
 
 The SBOM is taken from the docker-archive the job already saved for Trivy. Syft's `podman:` source needs a Podman API socket, and the GitHub runner does not expose one. `cosign login` uses the same token as `podman login`. Podman's credentials are not visible to cosign.
 
-[`.github/workflows/ee-rescan.yml`](../.github/workflows/ee-rescan.yml) runs daily. It scans `:latest` and the newest release tag with the same Trivy gate and [`.trivyignore.yaml`](../.trivyignore.yaml), and uploads the full report to code scanning. A new advisory against an image users already pull fails the run. Its second job fails when `registry.access.redhat.com/hi/python:3.12-builder` has a newer digest than the pin in `execution-environment.yml`. Each ignore entry expires, so an ignore nobody rechecks also fails the run.
+[`.github/workflows/ee-rescan.yml`](../.github/workflows/ee-rescan.yml) runs daily. It scans `:latest` and the newest release tag with the same Trivy gate and [`.trivyignore.yaml`](../.trivyignore.yaml), and uploads the full report to code scanning. A new advisory against an image users already pull fails the run. Its second job fails when Red Hat's signature on the pinned base does not verify. When `registry.access.redhat.com/hi/python:3.12-builder` has a newer digest than the pin in `execution-environment.yml`, that job only warns.
+
+[`.github/workflows/bump-ee-base.yml`](../.github/workflows/bump-ee-base.yml) runs daily after the rescan. When the base has a newer digest, it runs [`scripts/bump_ee_base.py`](../scripts/bump_ee_base.py) to move the pin in `execution-environment.yml` and `scripts/test_ee_image.py`, and checks Red Hat's signature on the new digest with `scripts/ee_verify_base.sh`. That job holds no credentials. Only after the check passes does a second job, on a fresh runner, mint a plai-crew token, commit those two files through the GitHub API (so GitHub signs the commit), and open or update a pull request from `chore/bump-ee-base`. `ee.yml` builds and smokes that pull request like any other image change. Each ignore entry expires, so an ignore nobody rechecks also fails the run.

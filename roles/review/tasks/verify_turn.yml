@@ -104,6 +104,12 @@
     - name: Dispatch any other tool calls from this turn
       when: verify_other_tool_calls | length > 0
       block:
+        - name: Count this turn's verify tool calls for the run summary
+          ansible.builtin.set_fact:
+            pipeline_verify_tool_calls: >-
+              {{ (pipeline_verify_tool_calls | default(0) | int)
+                 + (verify_other_tool_calls | length) }}
+
         - name: Reset the tool-result accumulator for this turn
           ansible.builtin.set_fact:
             explore_tool_results: []

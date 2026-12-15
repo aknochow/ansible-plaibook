@@ -21,6 +21,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PINS = ROOT / ".github" / "openshell-pins.env"
 DOCS = (ROOT / "docs" / "dependency-map.md", ROOT / "docs" / "github-review-check.md")
+# Every file a bump may change. bump-openshell-pins.yml commits nothing else.
+COMMIT_PATHS = (
+    ".github/openshell-pins.env",
+    "docs/dependency-map.md",
+    "docs/github-review-check.md",
+    "execution-environment-requirements.in",
+    "execution-environment-requirements.txt",
+    "plaibook/hashed/openshell-requirements.txt",
+    "uv.lock",
+)
 REPO = "NVIDIA/OpenShell"
 IMAGE_REPO = "nvidia/openshell-community/sandboxes/base"
 IMAGE_TAG = "latest"

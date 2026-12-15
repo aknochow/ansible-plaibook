@@ -163,3 +163,79 @@ def test_write_progress_line_accepts_cache_scratch(tmp_path, monkeypatch):
         Path(progress_path).unlink(missing_ok=True)
         Path(progress_dir).rmdir()
 
+
+
+def test_detail_for_task_names_the_step():
+    from plaibook.progress import detail_for_task
+
+    assert detail_for_task("Dispatch lenses via provider-native module (agent_family=openai)") == (
+        "security + review (openai)"
+    )
+    assert detail_for_task("Retry the Security lens's dispatch if its structured output was invalid") == (
+        "retrying the security lens"
+    )
+    explore = "Call the provider dispatch with the current conversation, attempt 1, explore turn 3"
+    assert detail_for_task(explore) == "turn 3"
+    assert detail_for_task("Verify finding 2 of 5") == "finding 2/5"
+    assert detail_for_task("Merge findings") is None
+    # An untemplated name says nothing.
+    assert detail_for_task("Verify finding {{ n }} of {{ total }}") is None
+
+
+def test_format_stage_line_adds_a_bounded_safe_detail():
+    from plaibook.progress import format_stage_line
+
+    assert format_stage_line("explore", detail="turn 2") == "explore · turn 2"
+    assert format_stage_line("lenses") == "lenses"
+    assert format_stage_line("lenses", detail="security + review (openai)", effort="lens high, tools none") == (
+        "lenses · security + review (openai, lens high, tools none)"
+    )
+    assert format_stage_line("lenses", detail="retrying the review lens", effort="high") == (
+        "lenses · retrying the review lens"
+    )
+    line = format_stage_line("verify", detail="finding 1/2 \x1b[31m token=sk-ABC" + "x" * 200)
+    assert "\x1b" not in line and "=" not in line and len(line) <= len("verify · ") + 80
+    assert format_stage_line("checkout", clone_url="https://github.com/o/r.git", detail="ignored") == (
+        "checkout (https://github.com/o/r.git)"
+    )
+
+
+def test_effort_from_facts():
+    from plaibook.progress import effort_from_facts
+
+    assert effort_from_facts({"review_run_effort": "high"}) == "high"
+    assert effort_from_facts({"review_run_effort": "lens high, tools none"}) == "lens high, tools none"
+    assert effort_from_facts({"review_run_effort": "{{ x }}"}) is None
+    assert effort_from_facts(None) is None
+
+
+def test_callback_shows_detail_and_resets_it_on_a_new_stage(tmp_path, monkeypatch):
+    import importlib.util
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    root = Path(__file__).resolve().parent.parent
+    source = root / "callback_plugins" / "plaibook_progress.py"
+    spec = importlib.util.spec_from_file_location("_test_progress_cb", source)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    lines: list[str] = []
+    monkeypatch.setattr(module, "write_progress_line", lambda path, line: lines.append(line) or True)
+    monkeypatch.setattr(module, "allowed_progress_path", lambda path: path or None)
+    monkeypatch.setenv("PLAIBOOK_PROGRESS_FILE", str(tmp_path / "plaibook-progress-x.txt"))
+    callback = module.CallbackModule()
+
+    def start(name):
+        callback.v2_playbook_on_task_start(SimpleNamespace(get_name=lambda: name, args={}), False)
+
+    callback.v2_runner_on_ok(SimpleNamespace(_result={"ansible_facts": {"review_run_effort": "high"}}))
+    start("Dispatch lenses via provider-native module (agent_family=claude_cli)")
+    start("Explore turn setup: look beyond the diff")
+    start("Call the provider dispatch with the current conversation, attempt 1, explore turn 2")
+    start("Verify finding 1 of 3")
+    assert lines == [
+        "lenses · security + review (claude_cli, high)",
+        "explore",
+        "explore · turn 2",
+        "verify · finding 1/3",
+    ]

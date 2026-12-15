@@ -3,10 +3,13 @@
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import os
+import re
 import sys
 from pathlib import Path
-from typing import Any, Mapping, TextIO
+from typing import Any, Iterator, Mapping, TextIO
 
 import yaml
 
@@ -25,6 +28,61 @@ def unknown_provider_message(name: object, where: str = "") -> str:
     if str(name).strip().lower() in REMOVED_FAMILIES:
         message += f". The {str(name).strip().lower()} provider was removed from plaibook."
     return message
+
+
+# A setting whose name matches is never printed by plai config and is left
+# out of the vars.yml copy plai review --ee gives the container. It goes by
+# name only. "token" must be a whole word (between _, . or -) or start or end
+# the name (githubAccessToken), so max_tokens settings still show.
+SECRET_NAME = re.compile(
+    r"(?i)(api[_.-]?key|access[_.-]?key|private[_.-]?key|secret|password|passwd|passphrase|credential"
+    r"|bearer|cookie|session|auth(?:orization)?(?:[_.-]|$)|(?:^|[_.-])token(?:[_.-]|$)|token$|^token)"
+)
+# camelCase names: githubTokenValue, myApiKey, dbPassword, SSHKey.
+_CAMEL_SECRET = re.compile(
+    r"[A-Za-z0-9](?:Token|Secret|Password|Passwd|Passphrase|Credential|Cookie|Session|Bearer|Auth"
+    r"|Key)(?![a-z])"
+)
+# All-capitals names with no separator before the word: SSHKEY, GITHUBTOKENS, DEPLOYAUTHHEADER.
+_UPPER_SECRET = re.compile(r"[A-Z0-9](?:TOKEN|KEY|AUTH)")
+# A plural "tokens" word (github_tokens) is secret, unless the word before it
+# counts tokens: max_tokens, input_tokens and cache_read_tokens are numbers.
+_TOKEN_COUNT_WORDS = frozenset(
+    {"max", "min", "num", "new", "budget", "context", "output", "completion", "input", "cached", "prompt",
+     "reasoning", "thinking", "total", "read", "write"}
+)
+# These words count tokens only after the word given: cache_read_tokens, max_new_tokens.
+_COUNT_ONLY_AFTER = {"read": {"cache"}, "write": {"cache"}, "new": {"max", "min"}}
+
+
+_CAMEL_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+
+
+def _secret_tokens_word(text: str) -> bool:
+    spaced = _CAMEL_BOUNDARY.sub("_", text)  # githubTokens -> github_Tokens, maxNewTokens -> max_New_Tokens
+    words = re.split(r"[_.-]", spaced.lower())
+    for index, word in enumerate(words):
+        if word != "tokens":
+            continue
+        before = words[index - 1] if index else ""
+        if before not in _TOKEN_COUNT_WORDS:
+            return True
+        if before in _COUNT_ONLY_AFTER and (index < 2 or words[index - 2] not in _COUNT_ONLY_AFTER[before]):
+            return True  # registry_read_tokens and new_tokens are credentials
+    return False
+
+
+# A bare "key" word: github_key, ssh-key, deploy.key.
+_KEY_WORD = re.compile(r"(?i)(?:^|[_.-])keys?(?:[_.-]|$)")
+
+
+def is_secret_name(name: object) -> bool:
+    """True when a setting's name looks like it holds a secret."""
+    text = str(name)
+    patterns = (SECRET_NAME, _CAMEL_SECRET, _UPPER_SECRET, _KEY_WORD)
+    if any(pattern.search(text) for pattern in patterns):
+        return True
+    return _secret_tokens_word(text)
 
 
 class ConfigError(Exception):
@@ -75,6 +133,23 @@ def load_vars(*, path: Path | None = None, env: Mapping[str, str] | None = None)
     return dict(loaded)
 
 
+@contextlib.contextmanager
+def vars_lock(target: Path) -> Iterator[None]:
+    """Hold vars.yml.lock for one whole read-modify-write, so two writers do not lose a change."""
+    resolved = Path(os.path.realpath(target))
+    lock = resolved.with_name(resolved.name + ".lock")
+    try:
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0), 0o600)
+    except OSError as exc:
+        raise ConfigError(f"cannot write {target}: cannot lock {lock.name}: {exc}") from exc
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 def save_vars(
     updates: Mapping[str, Any],
     *,
@@ -82,18 +157,19 @@ def save_vars(
     env: Mapping[str, str] | None = None,
 ) -> Path:
     target = path if path is not None else vars_path(env=env)
-    current = load_vars(path=target)
-    current.update(dict(updates))
-    try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(
-            yaml.safe_dump(current, sort_keys=False, default_flow_style=False),
-            encoding="utf-8",
-        )
-    except OSError as exc:
-        raise ConfigError(
-            f"cannot write {target}: {exc}. Check permissions on the config directory."
-        ) from exc
+    with vars_lock(target):
+        current = load_vars(path=target)
+        current.update(dict(updates))
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(
+                yaml.safe_dump(current, sort_keys=False, default_flow_style=False),
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            raise ConfigError(
+                f"cannot write {target}: {exc}. Check permissions on the config directory."
+            ) from exc
     return target
 
 

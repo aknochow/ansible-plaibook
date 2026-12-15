@@ -16,7 +16,7 @@
 # Cache directory not guaranteed to exist; created by hook script or here.
 - name: Ensure the last-run summary cache directory exists
   ansible.builtin.file:
-    path: "{{ lookup('env', 'HOME') }}/.cache/ansible-plaibook"
+    path: "{{ ('cache' | plaibook_dir) }}"
     state: directory
     mode: "0700"
 
@@ -27,6 +27,15 @@
   ansible.builtin.set_fact:
     _last_run_agent_family: >-
       {{ agent_family | default(lookup('ansible.builtin.env', 'ANSIBLE_REVIEW_AGENT_FAMILY'), true) | default('unknown', true) }}
+
+# Runtime-resolved per-stage model attribution (lens/verify/explore) for
+# the footer's provider line. Whole-run, NOT target-filtered: last_run
+# is a run-level document. Every var carries its own default per this
+# file's own header note (role defaults are out of scope here).
+- name: Compute the per-stage models this run used
+  stage_models:
+    pipeline_agent_calls: "{{ pipeline_agent_calls | default([]) }}"
+  register: _last_run_stage_models_result
 
 # Compute content once so fixed and run-scoped copies stay byte-identical.
 - name: Render the last-run summary content
@@ -59,12 +68,20 @@
         'collection': _last_run_agent_family | review_collection_ref(playbook_dir ~ '/collections-requirements.yml'),
         'effort': review_run_effort | default(''),
         'models': pipeline_agent_calls | default([]) | map(attribute='model') | list | select | list | unique | list,
+        'models_by_stage': _last_run_stage_models_result.models_by_stage | default({}),
         'total_thinking_tokens': pipeline_total_thinking_tokens | default(0) | int,
+        'total_cache_write_tokens': pipeline_total_cache_write_tokens | default(0) | int,
+        'total_cache_read_tokens': pipeline_total_cache_read_tokens | default(0) | int,
+        'cost_basis': 'api_equivalent' if _last_run_agent_family == 'claude_cli' else 'api',
+        'unpriced_models': pipeline_unpriced_models | default([]),
         'agents_dispatched': pipeline_agent_calls | default([]) | length,
         'guardian_scan_available': guardian_scan_available | default(false) | bool,
         'guardian_forced_needs_changes': guardian_forced_needs_changes | default(false) | bool,
         'guardian_blocking_rule_ids': guardian_blocking_findings | default([]) | map(attribute='rule_id') | list | unique | list,
-        'exploration_incomplete': review_exploration_incomplete | default(false) | bool
+        'exploration_incomplete': review_exploration_incomplete | default(false) | bool,
+        'explore_tool_calls': pipeline_explore_tool_calls | default(0) | int,
+        'verify_tool_calls': pipeline_verify_tool_calls | default(0) | int,
+        'rate_limit': pipeline_claude_cli_rate_limit | default(none)
       } | to_nice_json }}
 
 # A stable, predictable path (NOT date/sha-based like findings.md/
@@ -77,7 +94,7 @@
 - name: Write the stable, predictable last-run summary
   ansible.builtin.copy:
     content: "{{ last_run_summary_content }}"
-    dest: "{{ lookup('env', 'HOME') }}/.cache/ansible-plaibook/last_run.json"
+    dest: "{{ ('cache' | plaibook_dir) }}/last_run.json"
     # Not 0644: this file's report field carries full findings content
     # (code evidence, file paths) from potentially private repos.
     mode: "0600"
@@ -96,19 +113,19 @@
 - name: Write the run-scoped last-run summary
   ansible.builtin.copy:
     content: "{{ last_run_summary_content }}"
-    dest: "{{ lookup('env', 'HOME') }}/.cache/ansible-plaibook/last_run.{{ last_run_id }}.json"
+    dest: "{{ ('cache' | plaibook_dir) }}/last_run.{{ last_run_id }}.json"
     mode: "0600"
 
 - name: Show the last-run summary path
   ansible.builtin.debug:
-    msg: "RESULT_SUMMARY: {{ lookup('env', 'HOME') }}/.cache/ansible-plaibook/last_run.json"
+    msg: "RESULT_SUMMARY: {{ ('cache' | plaibook_dir) }}/last_run.json"
 
 # The guaranteed-correct path for a caller that needs to be sure it's
 # reading THIS invocation's own result and not a concurrent run's --
 # see the run-scoped write above.
 - name: Show the run-scoped last-run summary path
   ansible.builtin.debug:
-    msg: "RESULT_SUMMARY_RUN_SCOPED: {{ lookup('env', 'HOME') }}/.cache/ansible-plaibook/last_run.{{ last_run_id }}.json"
+    msg: "RESULT_SUMMARY_RUN_SCOPED: {{ ('cache' | plaibook_dir) }}/last_run.{{ last_run_id }}.json"
 
 # Append-only spend/quality ledger. Each last_run.<id>.json is a snapshot
 # of ONE run and nothing accumulates across them, so "what have I spent
@@ -136,7 +153,7 @@
     state: directory
     mode: "0700"
   vars:
-    _ledger_dir: "{{ review_run_ledger_dir | default(lookup('env', 'HOME') ~ '/.cache/ansible-plaibook/ledger') }}"
+    _ledger_dir: "{{ review_run_ledger_dir | default(('data' | plaibook_dir) ~ '/ledger') }}"
     _ledger_host: "{{ review_run_ledger_host | default(lookup('pipe', 'hostname -s 2>/dev/null || uname -n') | lower | regex_replace('[^a-z0-9_.-]', '-')) }}"
     _ledger_path: "{{ review_run_ledger_path | default(_ledger_dir ~ '/' ~ _ledger_host ~ '.jsonl') }}"
   when: review_run_ledger_enabled | default(true) | bool
@@ -144,7 +161,7 @@
 - name: Append this run to the ledger
   when: review_run_ledger_enabled | default(true) | bool
   vars:
-    _ledger_dir: "{{ review_run_ledger_dir | default(lookup('env', 'HOME') ~ '/.cache/ansible-plaibook/ledger') }}"
+    _ledger_dir: "{{ review_run_ledger_dir | default(('data' | plaibook_dir) ~ '/ledger') }}"
     _ledger_host: "{{ review_run_ledger_host | default(lookup('pipe', 'hostname -s 2>/dev/null || uname -n') | lower | regex_replace('[^a-z0-9_.-]', '-')) }}"
     _ledger_path: "{{ review_run_ledger_path | default(_ledger_dir ~ '/' ~ _ledger_host ~ '.jsonl') }}"
     # to_json on one line: the file is JSONL, one object per line.
@@ -195,7 +212,12 @@
         'input_tokens': pipeline_total_input_tokens | default(0) | int,
         'output_tokens': pipeline_total_output_tokens | default(0) | int,
         'thinking_tokens': pipeline_total_thinking_tokens | default(0) | int,
+        'cache_write_tokens': pipeline_total_cache_write_tokens | default(0) | int,
+        'cache_read_tokens': pipeline_total_cache_read_tokens | default(0) | int,
         'cost_usd': (pipeline_call_costs | default([]) | map('float') | sum) | round(6),
+        'cost_basis': 'api_equivalent' if _last_run_agent_family == 'claude_cli' else 'api',
+        'explore_tool_calls': pipeline_explore_tool_calls | default(0) | int,
+        'verify_tool_calls': pipeline_verify_tool_calls | default(0) | int,
         'guardian_scan_available': guardian_scan_available | default(false) | bool
       } | to_json }}
   # A real O_APPEND write, NOT lineinfile. lineinfile reads the file,

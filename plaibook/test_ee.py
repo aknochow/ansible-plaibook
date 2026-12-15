@@ -48,7 +48,7 @@ def test_operator_vars_copy_drops_secret_named_settings(tmp_path):
     source.parent.mkdir(parents=True)
     source.write_text(
         "agent_family: openai\nreview_openai_max_tokens: 5\nmy_api_key: x\nprivate_key: x\n"
-        "bearer_value: x\ngithub_token: x\nreview_secret: x\n"
+        "bearer_value: x\ngithub_token: x\nreview_secret: x\nSSHKEY: x\n"
         "nested: {keep: 1, password: x, items: [{keep: 2, api_key: x}]}\n",
         encoding="utf-8",
     )
@@ -402,7 +402,11 @@ def test_review_runs_navigator_publishes_and_removes_the_run_tree(ee_host, monke
     extras = seen["extras"]
     assert extras["use_sandbox"] is False
     assert extras["review_runtime_from_image"] is True
-    assert extras["review_output_base"] == str((ee_host / "reviews").resolve())
+    reviews = (ee_host / ".local" / "share" / "ansible-plaibook" / "reviews").resolve()
+    assert extras["review_output_base"] == str(reviews)
+    assert extras["review_default_output_base"] == str(ee_host / ".local" / "share" / "ansible-plaibook" / "reviews")
+    assert extras["review_legacy_output_base"] == ""
+    assert not any(str(ee_host / "reviews") in part for part in seen["command"])
     assert "controller_python" not in extras
     assert seen["env"]["OPENAI_API_KEY"] == SECRET
     assert "ANTHROPIC_API_KEY" not in seen["env"]
@@ -411,6 +415,85 @@ def test_review_runs_navigator_publishes_and_removes_the_run_tree(ee_host, monke
     assert SECRET not in " ".join(seen["command"])
     assert last_run_path(extras["last_run_id"], ee_host).is_file()
     assert list((ee.last_run_dir(ee_host) / ee.RUNS_DIRNAME).iterdir()) == []
+
+
+def _run_ee_review(ee_host, monkeypatch, *extra: str) -> dict:
+    monkeypatch.setenv("OPENAI_API_KEY", SECRET)
+    seen = {}
+
+    def fake_group(command, *, env, verbose, timeout, **kwargs):
+        seen["command"] = command
+        extras = json.loads(command[command.index("-e") + 1])
+        seen["extras"] = extras
+        cache = Path(kwargs["cwd"]) / ".cache" / "ansible-plaibook"
+        cache.mkdir(parents=True, exist_ok=True)
+        (cache / f"last_run.{extras['last_run_id']}.json").write_text(
+            json.dumps({"targets": [{"target": "org/repo/1", "verdict": "READY_FOR_HUMAN_REVIEW"}]}),
+            encoding="utf-8",
+        )
+        ledger = cache / "ledger"
+        ledger.mkdir(exist_ok=True)
+        (ledger / f"{extras['review_run_ledger_host']}.jsonl").write_text(
+            json.dumps({"run_id": extras["last_run_id"]}) + "\n", encoding="utf-8"
+        )
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr("plaibook.ee.verify_release_image", lambda image: image)
+    monkeypatch.setattr("plaibook.cli.run_process_group", fake_group)
+    assert cmd_review(_ee_args(*extra)) == 0
+    return seen
+
+
+def test_legacy_reviews_are_never_mounted(ee_host, monkeypatch):
+    legacy = ee_host / "reviews"
+    (legacy / "org" / "repo").mkdir(parents=True)
+    seen = _run_ee_review(ee_host, monkeypatch)
+    extras = seen["extras"]
+    reviews = (ee_host / ".local" / "share" / "ansible-plaibook" / "reviews").resolve()
+    assert extras["review_output_base"] == str(reviews)
+    assert extras["review_legacy_output_base"] == ""
+    assert not any(str(legacy) + ":" in part or str(legacy.resolve()) + ":" in part for part in seen["command"])
+    assert f"--co=--volume={reviews}:{reviews}:rw" in seen["command"]
+
+
+def test_explicit_output_base_does_not_read_legacy_reviews(ee_host, monkeypatch, tmp_path):
+    (ee_host / "reviews").mkdir()
+    chosen = tmp_path / "chosen"
+    seen = _run_ee_review(ee_host, monkeypatch, "-e", f"review_output_base={chosen}")
+    extras = seen["extras"]
+    assert extras["review_output_base"] == str(chosen.resolve())
+    assert extras["review_legacy_output_base"] == ""
+    assert extras["review_default_output_base"] != extras["review_output_base"]
+    assert not any(str(ee_host / "reviews") + ":" in part for part in seen["command"])
+
+
+@pytest.mark.parametrize("where", ["extra", "vars"])
+def test_a_set_legacy_directory_is_ignored_with_a_warning(ee_host, monkeypatch, tmp_path, capsys, where):
+    other = tmp_path / "older-reviews"
+    other.mkdir()
+    extra = ("-e", f"review_legacy_output_base={other}") if where == "extra" else ()
+    if where == "vars":
+        config = ee_host / ".config" / "ansible-plaibook"
+        config.mkdir(parents=True)
+        (config / "vars.yml").write_text(f"review_legacy_output_base: {other}\n", encoding="utf-8")
+    seen = _run_ee_review(ee_host, monkeypatch, *extra)
+    assert seen["extras"]["review_legacy_output_base"] == ""
+    assert not any(str(other.resolve()) + ":" in part for part in seen["command"])
+    assert "review_legacy_output_base is ignored with --ee" in capsys.readouterr().err
+
+
+def test_no_legacy_warning_by_default(ee_host, monkeypatch, capsys):
+    (ee_host / "reviews").mkdir()
+    _run_ee_review(ee_host, monkeypatch)
+    assert "review_legacy_output_base" not in capsys.readouterr().err
+
+
+def test_ledger_lines_are_published_to_the_data_directory(ee_host, monkeypatch):
+    seen = _run_ee_review(ee_host, monkeypatch)
+    host = seen["extras"]["review_run_ledger_host"]
+    published = ee_host / ".local" / "share" / "ansible-plaibook" / "ledger" / f"{host}.jsonl"
+    assert json.loads(published.read_text(encoding="utf-8")) == {"run_id": seen["extras"]["last_run_id"]}
+    assert not (ee_host / ".cache" / "ansible-plaibook" / "ledger").exists()
 
 
 def test_timeout_removes_the_container_and_the_run_tree(ee_host, monkeypatch):

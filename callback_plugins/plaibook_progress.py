@@ -21,6 +21,8 @@ try:
         allowed_progress_path,
         clone_url_from_facts,
         clone_url_from_task_args,
+        detail_for_task,
+        effort_from_facts,
         format_stage_line,
         stage_for_task,
         write_progress_line,
@@ -32,8 +34,16 @@ except ImportError:  # pragma: no cover - AAP/EE path without the CLI package
     def stage_for_task(name: str) -> str | None:
         return None
 
-    def format_stage_line(stage: str, *, clone_url: str | None = None) -> str:
+    def format_stage_line(
+        stage: str, *, clone_url: str | None = None, detail: str | None = None, effort: str | None = None
+    ) -> str:
         return stage
+
+    def detail_for_task(name: str) -> str | None:
+        return None
+
+    def effort_from_facts(facts: object) -> str | None:
+        return None
 
     def clone_url_from_facts(facts: object) -> str | None:
         return None
@@ -47,9 +57,11 @@ except ImportError:  # pragma: no cover - AAP/EE path without the CLI package
 
     def _progress_allowed_roots() -> list[str]:
         roots: list[str] = []
-        cache_tmp = os.path.join(
-            os.path.expanduser("~"), ".cache", "ansible-plaibook", "tmp"
+        xdg = (os.environ.get("XDG_CACHE_HOME") or "").strip()
+        base = xdg if os.path.isabs(xdg) else os.path.join(
+            os.environ.get("HOME") or os.path.expanduser("~"), ".cache"
         )
+        cache_tmp = os.path.join(base, "ansible-plaibook", "tmp")
         for raw in (tempfile.gettempdir(), cache_tmp):
             try:
                 real = os.path.realpath(raw)
@@ -128,7 +140,8 @@ DOCUMENTATION = """
     short_description: Write coarse review stages for the plaibook spinner.
     description:
       - When PLAIBOOK_PROGRESS_FILE names a CLI-owned regular file under
-        the process temp directory or ~/.cache/ansible-plaibook/tmp
+        the process temp directory or the plaibook cache's tmp/
+        ($XDG_CACHE_HOME/ansible-plaibook/tmp, default ~/.cache/ansible-plaibook/tmp)
         (prefix plaibook-progress-), writes a one-line stage name each
         time the review moves to a new main stage. Other values are
         ignored. Checkout includes review_clone_url / the git module
@@ -149,6 +162,8 @@ class CallbackModule(CallbackBase):
         self._path = raw if allowed_progress_path(raw) else ""
         self._stage = ""
         self._clone_url = ""
+        self._detail = ""
+        self._effort = ""
         self._line = ""
 
     def v2_playbook_on_task_start(self, task, is_conditional):
@@ -165,8 +180,12 @@ class CallbackModule(CallbackBase):
         if url:
             self._clone_url = url
         stage = stage_for_task(name)
-        if stage:
+        if stage and stage != self._stage:
             self._stage = stage
+            self._detail = ""
+        detail = detail_for_task(name)
+        if detail:
+            self._detail = detail
         if not self._stage:
             return
         self._write_line()
@@ -175,6 +194,9 @@ class CallbackModule(CallbackBase):
         if not self._path:
             return
         payload = getattr(result, "_result", None) or {}
+        effort = effort_from_facts(payload.get("ansible_facts"))
+        if effort:
+            self._effort = effort
         url = clone_url_from_facts(payload.get("ansible_facts"))
         if not url:
             invocation = payload.get("invocation") or {}
@@ -189,7 +211,9 @@ class CallbackModule(CallbackBase):
             self._write_line()
 
     def _write_line(self) -> None:
-        line = format_stage_line(self._stage, clone_url=self._clone_url)
+        line = format_stage_line(
+            self._stage, clone_url=self._clone_url, detail=self._detail, effort=self._effort or None
+        )
         if not line or line == self._line:
             return
         if not write_progress_line(self._path, line):

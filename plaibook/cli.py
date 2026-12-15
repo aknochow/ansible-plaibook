@@ -8,10 +8,12 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Callable, Sequence
 
-from plaibook import ee, version_text
+from plaibook import ee, operator_config, paths, retention, version_text
+from plaibook import prune as prune_mod
 from plaibook import skill as review_skill
 from plaibook.collections import CollectionInstallError, ensure_collections
 from plaibook.config import (
@@ -23,6 +25,7 @@ from plaibook.config import (
     running_inside_openshell,
     save_vars,
     unknown_provider_message,
+    vars_path,
 )
 from plaibook.openshell_sdk import OpenshellSdkError, reexec_sandbox_runtime
 from plaibook.playbook import (
@@ -33,7 +36,6 @@ from plaibook.playbook import (
     build_ansible_command,
     find_playbook_root,
     generate_run_id,
-    last_run_dir,
     last_run_path,
     playbook_timeout_seconds,
     run_ansible_playbook,
@@ -384,7 +386,61 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
     update.add_argument(
         "--skill",
         choices=(review_skill.ENABLED, review_skill.DISABLED),
-        help="Same as plai skill enable / plai skill disable.",
+        help="Same as plai config set plai_skill enabled|disabled (or plai skill enable/disable).",
+    )
+
+    config = sub.add_parser(
+        "config",
+        help="Show or change operator settings in vars.yml.",
+        description=(
+            "Operator settings live in $XDG_CONFIG_HOME/ansible-plaibook/vars.yml "
+            "(default ~/.config/ansible-plaibook/vars.yml). review.yml loads them, "
+            "and -e extra-vars still win. A setting whose name looks secret is never "
+            "printed and cannot be set here: keep secrets in the environment."
+        ),
+    )
+    config_sub = config.add_subparsers(dest="config_command", metavar="ACTION")
+    config_sub.add_parser("list", help="Print every setting.")
+    config_set = config_sub.add_parser("set", help="Store one value, read as YAML (true, 14, openai).")
+    config_set.add_argument("key", metavar="KEY")
+    config_set.add_argument("value", metavar="VALUE")
+    config_add = config_sub.add_parser("add", help="Append a value to a list setting.")
+    config_add.add_argument("key", metavar="KEY")
+    config_add.add_argument("value", metavar="VALUE")
+    config_remove = config_sub.add_parser("remove", help="Unset KEY, or remove VALUE from a list setting.")
+    config_remove.add_argument("key", metavar="KEY")
+    config_remove.add_argument("value", metavar="VALUE", nargs="?")
+
+    prune = sub.add_parser(
+        "prune",
+        help="Show and remove plaibook leftovers: old scratch, logs, results, and reports.",
+        description=(
+            "Lists what it would remove, grouped by kind, with sizes. Nothing is "
+            "removed without --yes. By default: run scratch and leaked clones "
+            "older than the playbook timeout, logs and last_run files older than "
+            "review_log_retention_days. worktree-* directories are listed as kept, "
+            "never removed. Reports only with --reports --older-than. The ledger is never "
+            "removed. Refuses to remove anything while a plai review is running."
+        ),
+    )
+    prune.add_argument("-y", "--yes", action="store_true", help="Remove (and move) what is listed.")
+    prune.add_argument(
+        "--reports",
+        action="store_true",
+        help="Also remove review reports older than --older-than. Each one gets a ledger record.",
+    )
+    prune.add_argument(
+        "--older-than",
+        metavar="AGE",
+        help="With --reports: days, like 90, 90d or 12w.",
+    )
+    prune.add_argument(
+        "--migrate",
+        action="store_true",
+        help=(
+            "Move reports from ~/reviews and the ledger from ~/.cache/ansible-plaibook/ledger "
+            "into the XDG data directory."
+        ),
     )
 
     skill = sub.add_parser(
@@ -746,8 +802,6 @@ _RUN_LOCK_FD: int | None = None
 def _prune_old_run_files(extras: dict) -> None:
     """Remove cache run files older than review_log_retention_days. Raises ValueError on a bad setting."""
     global _RUN_LOCK_FD
-    from plaibook import retention
-
     if _RUN_LOCK_FD is not None:
         return
     try:
@@ -965,15 +1019,26 @@ def _cmd_review_ee(args: argparse.Namespace, root: Path, run_id: str, extras: di
         print("--ee cannot use claude_cli. The claude binary is not in the image.", file=sys.stderr)
         return 2
 
+    default_reviews = paths.reviews_dir()
     reviews_root = _host_path_var(
         extras.get("review_output_base") or operator_vars.get("review_output_base"),
-        Path.home() / "reviews",
+        default_reviews,
     ).resolve()
+    # Reports from before the XDG data directory (~/reviews) are not mounted:
+    # the container would see every repo's old reports. Reports moved into
+    # the data directory are mounted, and the briefing reads them there.
+    legacy_setting = extras.get("review_legacy_output_base", operator_vars.get("review_legacy_output_base"))
+    if legacy_setting is not None and str(legacy_setting).strip():
+        print(
+            "review_legacy_output_base is ignored with --ee: old reports outside the data directory "
+            "are not mounted into the container.",
+            file=sys.stderr,
+        )
     ledger_dir = _host_path_var(
         extras.get("review_run_ledger_dir")
         or operator_vars.get("review_run_ledger_dir")
         or os.environ.get("ANSIBLE_REVIEW_RUN_LEDGER_DIR"),
-        last_run_dir() / "ledger",
+        paths.ledger_dir(),
     )
     ledger_name = ee.ledger_host_name()
     target = args.branch_target or args.target
@@ -1003,6 +1068,8 @@ def _cmd_review_ee(args: argparse.Namespace, root: Path, run_id: str, extras: di
             "review_runtime_from_image": True,
             "ansible_python_interpreter": ee.IMAGE_PYTHON,
             "review_output_base": str(reviews_root),
+            "review_default_output_base": str(default_reviews),
+            "review_legacy_output_base": "",
             "review_run_ledger_dir": str(run_dirs.ledger),
             "review_run_ledger_host": ledger_name,
         }
@@ -1277,6 +1344,148 @@ def cmd_skill(args: argparse.Namespace) -> int:
     except (review_skill.SkillError, OSError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
+
+
+def cmd_config(args: argparse.Namespace) -> int:
+    """plai config list | set KEY VALUE | add KEY VALUE | remove KEY [VALUE]."""
+    action = getattr(args, "config_command", None)
+    try:
+        if action in (None, "list"):
+            settings = load_vars()
+            print(f"# {vars_path()}")
+            if settings:
+                print(operator_config.render(settings))
+            return 0
+        if action == "set":
+            if args.key == review_skill.SETTING:
+                # Same as plai skill enable/disable: it also installs or stops managing copies.
+                if args.value not in (review_skill.ENABLED, review_skill.DISABLED):
+                    raise ConfigError(f"{review_skill.SETTING} is {review_skill.ENABLED} or {review_skill.DISABLED}.")
+                return _cmd_update_skill(args.value)
+            path, _value = operator_config.set_value(args.key, args.value)
+            print(f"Saved {args.key} to {path}")
+            return 0
+        if action == "add":
+            path, items, changed = operator_config.add_value(args.key, args.value)
+            if changed:
+                print(f"Saved {args.key} ({len(items)} item(s)) to {path}")
+            else:
+                print(f"{args.key} already has that item. Nothing changed.")
+            return 0
+        if action == "remove":
+            path, changed = operator_config.remove_value(args.key, args.value)
+            if not changed:
+                what = f"{args.key} has no such item" if args.value is not None else f"{args.key} is not set"
+                print(f"{what}. Nothing changed.")
+            elif args.value is None:
+                print(f"Removed {args.key} from {path}")
+            else:
+                print(f"Removed one item from {args.key} in {path}")
+            return 0
+    except ConfigError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    return 2
+
+
+def cmd_prune(args: argparse.Namespace) -> int:
+    """plai prune [--yes] [--reports --older-than AGE] [--migrate]."""
+    if args.reports != bool(args.older_than):
+        print(
+            "--reports and --older-than go together, for example: plai prune --reports --older-than 90d",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        report_days = prune_mod.parse_age(args.older_than) if args.older_than else None
+        operator_vars = load_vars()
+        days = retention.retention_days({}, operator_vars)
+        scratch_seconds = playbook_timeout_seconds()
+    except (ValueError, ConfigError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    where = prune_mod.default_paths()
+    reviews = _host_path_var(operator_vars.get("review_output_base"), where["reviews"])
+    ledger = _host_path_var(
+        operator_vars.get("review_run_ledger_dir") or os.environ.get("ANSIBLE_REVIEW_RUN_LEDGER_DIR"),
+        where["ledger"],
+    )
+    now = time.time()
+    plans = [prune_mod.plan_cache(where["cache"], retention_days=days, scratch_seconds=scratch_seconds, now=now)]
+    if report_days is not None:
+        plans.append(prune_mod.plan_reports(reviews, older_than_days=report_days, now=now))
+    if args.migrate:
+        if reviews != where["reviews"]:
+            print(
+                f"--migrate moves reports into the default directory, but review_output_base is {reviews}. "
+                "Move them by hand.",
+                file=sys.stderr,
+            )
+            return 2
+        plans.append(prune_mod.plan_migration(where["legacy_reviews"], reviews, where["legacy_ledger"], ledger))
+    plan = prune_mod.merge(*plans)
+    planning_failed = 1 if plan.errors else 0
+    has_work = bool(plan.remove or plan.moves or plan.ledger_merges)
+    lock = None
+    if args.yes and has_work:
+        try:
+            lock = prune_mod.acquire_run_lock(where["cache"])
+        except prune_mod.PruneError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    _print_prune_plan(plan, applied=lock is not None, retention_days=days)
+    if lock is None:
+        if has_work:
+            print("Nothing was changed. Run plai prune again with --yes (and the same options) to do this.")
+        return planning_failed
+    try:
+        result = prune_mod.apply(
+            plan,
+            ledger=ledger,
+            host=prune_mod.ledger_host(configured=operator_vars.get("review_run_ledger_host")),
+            reviews=reviews,
+            legacy_reviews=where["legacy_reviews"],
+            on_error=lambda message: print(f"  could not change {message}", file=sys.stderr),
+        )
+    finally:
+        os.close(lock)
+    freed = sum(item.size for item in result.removed)
+    print(f"Removed {len(result.removed)} item(s), {prune_mod.human_size(freed)}.", end="")
+    print(f" Moved {result.moved} file(s)." if (plan.moves or plan.ledger_merges) else "")
+    return 1 if result.errors or planning_failed else 0
+
+
+def _print_prune_plan(plan: "prune_mod.Plan", *, applied: bool, retention_days: int) -> None:
+    verb = "Removing" if applied else "Would remove"
+    if plan.remove:
+        print(f"{verb}:")
+        for kind, label in prune_mod.KIND_LABELS.items():
+            items = [item for item in plan.remove if item.kind == kind]
+            if items:
+                size = prune_mod.human_size(sum(item.size for item in items))
+                print(f"  {label:<32} {len(items):>5}  {size:>9}")
+        print(f"  {'Total':<32} {len(plan.remove):>5}  {prune_mod.human_size(plan.total()):>9}")
+    else:
+        print("Nothing to remove.")
+        if retention_days == 0:
+            print("  review_log_retention_days is 0, so logs and last_run files are kept.")
+    if plan.moves or plan.ledger_merges:
+        size = sum(move.size for move in plan.moves) + sum(item[2] for item in plan.ledger_merges)
+        print(f"{'Moving' if applied else 'Would move'} {len(plan.moves)} report file(s) and "
+              f"{len(plan.ledger_merges)} ledger file(s), {prune_mod.human_size(size)}.")
+    if plan.conflicts:
+        print(
+            "Left in place (not inside a review directory, already at the destination, or a symlink): "
+            f"{len(plan.conflicts)} file(s)."
+        )
+        for path in plan.conflicts[:5]:
+            print(f"  {path}")
+    if plan.kept:
+        print("Kept:")
+        for item in plan.kept:
+            print(f"  {item.path} ({prune_mod.human_size(item.size)}): {item.note}. Check it and delete it by hand.")
+    for message in plan.errors:
+        print(message, file=sys.stderr)
 
 
 def cmd_update(args: argparse.Namespace) -> int:
@@ -1561,6 +1770,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return cmd_update(args)
         elif args.command == "skill":
             return cmd_skill(args)
+        elif args.command == "config":
+            return cmd_config(args)
+        elif args.command == "prune":
+            return cmd_prune(args)
         else:
             parser.print_help()
             return 2

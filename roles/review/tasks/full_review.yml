@@ -14,7 +14,7 @@
 - name: Ensure the debug prompt dump directory exists (debug mode only)
   when: review_debug_dump_prompts | bool
   ansible.builtin.file:
-    path: "{{ lookup('env', 'HOME') }}/.cache/ansible-plaibook/debug_prompts/{{ review_branch | regex_replace('[^A-Za-z0-9_.-]', '_') }}"
+    path: "{{ review_cache_dir }}/debug_prompts/{{ review_branch | regex_replace('[^A-Za-z0-9_.-]', '_') }}"
     state: directory
     mode: "0700"
 

@@ -46,7 +46,10 @@ provider collection, and a provider collection does not import OpenShell.
 2. `scripts/bump_collection_pins.py` and
    `.github/workflows/bump-collection-pins.yml` float aknochow
    collection SHAs to the default branch. They leave
-   ansible-collections release SHAs on the tagged commit.
+   ansible-collections release SHAs on the tagged commit. A moved SHA
+   also moves in this map and in the `ALLOWED_SHA` fetch guard of
+   `scripts/test_openshell_collection_pin.py`, in the same signed
+   plai-crew commit.
 3. A Python SDK that plaibook installs at runtime comes from
    `plaibook/hashed/*-requirements.txt` (`pip install --require-hashes`).
    The exact version has to satisfy the range in the collection
@@ -62,7 +65,14 @@ provider collection, and a provider collection does not import OpenShell.
    collection range at the SHA in rule 1. The provider SDK pins in
    the image and in `plaibook/hashed` are the same version:
    `scripts/test_sdk_pins_match_image.py` fails when they differ, so a
-   bump to one moves the other in the same pull request.
+   bump to one moves the other in the same pull request. Dependabot
+   ignores these SDKs and openshell. `bump-provider-sdks.yml` runs
+   `scripts/bump_provider_sdks.py` every Monday and opens one plai-crew
+   pull request that moves the image pins, the hashed pins and this
+   map together. The script and the tests run in a job with no
+   credentials. A second job takes only the files the script owns from
+   that job's artifact and commits them through the GitHub API, so the
+   commit is signed.
 5. OpenShell is three pins. The Python SDK, the gateway installer, and
    the sandbox image move separately. Matching the SDK to the gateway's
    major version is required. Copying one version number onto the
@@ -82,7 +92,7 @@ SHA.
 
 | Id | Collection | SHA | Which change |
 |---|---|---|---|
-| `collection.openshell` | ansible-openshell | `1350ea95180da8a128663252c72a1c356c364a64` | ansible-openshell #49. Its development lock tests SDK 0.1.11. SDK range is still `openshell>=0.1.3,<0.2` from #36. |
+| `collection.openshell` | ansible-openshell | `a95c9894635e7837341fdd07f0f85521e6fddd02` | ansible-openshell #49. Its development lock tests SDK 0.1.11. SDK range is still `openshell>=0.1.3,<0.2` from #36. |
 | `collection.claude` | ansible-claude | `822ab3a9b400e18a0f89cccb131dc698a62edcaf` | ansible-claude #39. `agent` returns `rate_limit` and `limit_reached`, which the claude\_cli limit stop reads. SDK pins are still `anthropic` 1.11.0 and `claude-agent-sdk` 0.2.163 from #30. |
 | `collection.gemini` | ansible-gemini | `3242c63b1ab50f62336aeb66ae7bbd57901c76cf` | ansible-gemini #29. Lock off published advisories. `google-genai` 2.27.0 is still the pin from #22. |
 | `collection.openai` | ansible-openai | `136ca89afc96ee2a1c23bc66f649373439106b20` | ansible-openai #32. Lock off published advisories. The collection locks `openai` 3.29.0 since #27. |
@@ -101,11 +111,11 @@ head start.
 
 | Id | Package | Collection range | Plaibook range | Hashed install | Hashed file |
 |---|---|---|---|---|---|
-| `sdk.anthropic` | anthropic | `anthropic[vertex]>=0.84.0` | same floor, via the collection | `anthropic==2.14.0` | `plaibook/hashed/claude-requirements.txt` |
-| `sdk.claude-agent` | claude-agent-sdk | `claude-agent-sdk>=0.2.144` | same floor, via the collection | `claude-agent-sdk==0.2.189` | `plaibook/hashed/claude-requirements.txt` |
-| `sdk.gemini` | google-genai | `google-genai>=1.0.0` | same floor, via the collection | `google-genai==3.6.1` on Python 3.11+, `google-genai==2.27.0` on 3.10 | `plaibook/hashed/gemini-requirements.txt` |
-| `sdk.openai` | openai | `openai>=1.58.0` | same floor, via the collection | `openai==3.60.0` | `plaibook/hashed/openai-requirements.txt` |
-| `sdk.openshell` | openshell | `openshell>=0.1.3,<0.2` | `openshell>=0.1.3,<0.2` in `pyproject.toml` and `plaibook/openshell_sdk.py` | `openshell==0.1.11` | `plaibook/hashed/openshell-requirements.txt` |
+| `sdk.anthropic` | anthropic | `anthropic[vertex]>=0.84.0` | same floor, via the collection | `anthropic==2.20.0` | `plaibook/hashed/claude-requirements.txt` |
+| `sdk.claude-agent` | claude-agent-sdk | `claude-agent-sdk>=0.2.144` | same floor, via the collection | `claude-agent-sdk==0.2.193` | `plaibook/hashed/claude-requirements.txt` |
+| `sdk.gemini` | google-genai | `google-genai>=1.0.0` | same floor, via the collection | `google-genai==3.9.0` on Python 3.11+, `google-genai==2.27.0` on 3.10 | `plaibook/hashed/gemini-requirements.txt` |
+| `sdk.openai` | openai | `openai>=1.58.0` | same floor, via the collection | `openai==3.68.0` | `plaibook/hashed/openai-requirements.txt` |
+| `sdk.openshell` | openshell | `openshell>=0.1.3,<0.2` | `openshell>=0.1.3,<0.2` in `pyproject.toml` and `plaibook/openshell_sdk.py` | `openshell==0.1.12` | `plaibook/hashed/openshell-requirements.txt` |
 
 Direct inputs for the hashed files are `plaibook/hashed/*.in`.
 `scripts/compile-hashed-sdks.sh` writes the `*-requirements.txt`
@@ -118,17 +128,17 @@ the gemini file is compiled with `--universal`.
 
 | Id | What it is | Current pin | Where |
 |---|---|---|---|
-| `sdk.openshell` | Python package imported by the collection and by plaibook | `openshell==0.1.11`, range `openshell>=0.1.3,<0.2` | Hashed file, `plaibook/openshell_sdk.py`, and the collection at `collection.openshell`. |
+| `sdk.openshell` | Python package imported by the collection and by plaibook | `openshell==0.1.12`, range `openshell>=0.1.3,<0.2` | Hashed file, `plaibook/openshell_sdk.py`, and the collection at `collection.openshell`. |
 | `openshell.gateway` | CLI and local gateway the review workflow starts | `OPENSHELL_VERSION=v0.1.12`. Installer source commit `2b9b535669d7348d109ca3193a8114eb30d53435`. sha256 `83d3bdc5ef140ccfa4cdbca02a0777b8754ebf560d44645b626022db975f97d8` | `.github/openshell-pins.env` |
 | `openshell.sandbox-image` | Guest image the review runs inside | `ghcr.io/nvidia/openshell-community/sandboxes/base@sha256:aeef1c63f00e2913ea002ccb3aaf925f338b5c5d70e63576f0d95c16a138044e` | `.github/openshell-pins.env` |
 
-`bump-openshell-pins.yml` opens a pull request when OpenShell publishes a release, the SDK moves, or the image moves. The OpenShell smoke check starts that gateway and a sandbox, with no secrets. After a merge, `scripts/move_review_pin.py` moves `review.checkout` and then `review.caller`, in two pull requests. That step stays manual, because a bot that edits those pins would need permission to edit workflow files.
+`bump-openshell-pins.yml` opens a pull request when OpenShell publishes a release, the SDK moves, or the image moves. It resolves and locks in a job with no credentials. A second job commits only the files the bump script owns, through the GitHub API, so the commit is signed. The OpenShell smoke check starts that gateway and a sandbox, with no secrets. After a merge, `scripts/move_review_pin.py` moves `review.checkout` and then `review.caller`, in two pull requests. That step stays manual, because a bot that edits those pins would need permission to edit workflow files.
 
 The gateway and the Python SDK share a major version (`0.1`). They do
 not share a patch number. Bumping the SDK does not by itself
 move the installer or the image digest.
 
-The image lock pins `openshell==0.1.11`. That matches the plaibook
+The image lock pins `openshell==0.1.12`. That matches the plaibook
 hashed install and the collection range at `collection.openshell`.
 
 ## Execution environment pins
@@ -144,12 +154,20 @@ compares the two files and `uv.lock`.
 
 | Package | Image pin | Runtime hashed install |
 |---|---|---|
-| anthropic | `anthropic[vertex]==2.14.0` | `anthropic==2.14.0` |
-| claude-agent-sdk | `claude-agent-sdk==0.2.189` | `claude-agent-sdk==0.2.189` |
-| google-genai | `google-genai==3.6.1` | `google-genai==3.6.1` (2.27.0 on Python 3.10) |
-| openai | `openai==3.60.0` | `openai==3.60.0` |
+| anthropic | `anthropic[vertex]==2.20.0` | `anthropic==2.20.0` |
+| claude-agent-sdk | `claude-agent-sdk==0.2.193` | `claude-agent-sdk==0.2.193` |
+| google-genai | `google-genai==3.9.0` | `google-genai==3.9.0` (2.27.0 on Python 3.10) |
+| openai | `openai==3.68.0` | `openai==3.68.0` |
 | xai-sdk | `xai-sdk==1.21.0` | `xai-sdk==1.21.0` |
-| openshell | `openshell==0.1.11` | `openshell==0.1.11` |
+| openshell | `openshell==0.1.12` | `openshell==0.1.12` |
+
+The base image, `registry.access.redhat.com/hi/python:3.12-builder`, is
+pinned by its index digest in `execution-environment.yml` and quoted in
+`scripts/test_ee_image.py`. `bump-ee-base.yml` moves both with
+`scripts/bump_ee_base.py` once Red Hat's signature on the new digest
+verifies, and opens the pull request as plai-crew. The check runs in
+a job with no credentials. A second job commits the two files through
+the GitHub API, so the commit is signed.
 
 `plai review --ee` adds no pin. Its default image is
 `ghcr.io/aknochow/plaibook-ee:<plaibook version>`, computed from
@@ -165,18 +183,22 @@ are not plaibook dependencies.
 
 | Id | What | SHA | Where |
 |---|---|---|---|
-| `review.caller` | `plai-review.yml` calls the reusable workflow | `8cbb491fab6e395d56ec47ba264687af9ce58269` | `.github/workflows/plai-review.yml` `uses:` |
-| `review.checkout` | Both checkouts inside the reusable workflow | `ecddb46bd50cdb5d33baddf21fabb6a5e89d756e` | `.github/workflows/plai-review-run.yml` `ref:` |
+| `review.caller` | `plai-review.yml` calls the reusable workflow | `f5aec6fea69ee57d6348e626819fcce1f83fb910` | `.github/workflows/plai-review.yml` `uses:` |
+| `review.checkout` | Both checkouts inside the reusable workflow | `93fc8fcfc1a0386721f00a4f8c17b33aaca5f1c6` | `.github/workflows/plai-review-run.yml` `ref:` |
 
 Move `review.checkout` first. Then set `review.caller` to the commit
 that contains those checkout refs. The caller file on the default
 branch is the one `pull_request_target` runs. Do not point the caller
 at a commit whose workflow still checks out the previous tree.
-`ecddb46bd50cdb5d33baddf21fabb6a5e89d756e` is release v0.1.33.
-`review.caller` is `8cbb491fab6e395d56ec47ba264687af9ce58269`.
-That commit contains these checkout refs, so the called workflow
-checks out `ecddb46`. It is not `ecddb46` itself: that tree's
-workflow file still checks out the previous `review.checkout` tree.
+`93fc8fcfc1a0386721f00a4f8c17b33aaca5f1c6` is the commit tagged
+`v0.1.36`, the merge of the 0.1.36 release pull request. It includes
+the review gate fix that ignores the review workflow's own empty suite.
+`review.caller` is `f5aec6fea69ee57d6348e626819fcce1f83fb910`, the
+merge of the pull request that moved `review.checkout`. Its workflow
+file checks out `93fc8fc`, so reviews run the `v0.1.36` tree.
+Dependabot ignores `plai-review-run.yml` in `.github/dependabot.yml`:
+it would otherwise propose every new main commit as the caller, out
+of this order. `scripts/move_review_pin.py` moves both pins.
 
 ## CI edges
 

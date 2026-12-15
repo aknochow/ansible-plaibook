@@ -23,6 +23,25 @@ plai update --yes     # install the latest release
 
 Ask the user before `plai update` without `--check`.
 
+## Settings
+
+`plai config list` prints the saved settings and is safe to run. Ask the
+user before `plai config set`, `add` or `remove`: they change every later
+review.
+
+## Clean up
+
+```bash
+plai prune                                  # list what would go, change nothing
+plai prune --yes                            # remove it
+plai prune --reports --older-than 90d       # also list reports older than 90 days
+plai prune --migrate                        # list the move of ~/reviews into the XDG data directory
+```
+
+Run `plai prune` without `--yes` freely. Ask the user before any
+`plai prune ... --yes`: it deletes files, and with `--reports` it deletes
+reports.
+
 ## This skill
 
 | Command | Does |

@@ -16,8 +16,13 @@ Top level:
 | `models` | Model ids this run called. |
 | `effort` | Reasoning effort used. |
 | `cost_usd` | Cost of this run in US dollars. |
+| `cost_basis` | `api`: priced at API rates. `api_equivalent` (`claude_cli`): what the calls would cost on the API; the subscription is not billed per call. |
+| `unpriced_models` | Models with no price on file. Their calls that report no cost of their own add nothing to `cost_usd`. |
 | `total_input_tokens`, `total_output_tokens`, `total_thinking_tokens` | Token counts. |
+| `total_cache_write_tokens`, `total_cache_read_tokens` | Prompt-cache token counts. A cached prompt can leave `total_input_tokens` near zero. |
 | `agents_dispatched` | Number of model calls. |
+| `explore_tool_calls`, `verify_tool_calls` | File reads and searches the explore and verify agents made. |
+| `rate_limit` | `claude_cli` only, else `null`: the last subscription limit event. `rate_limit_type` is the window, `status` is `allowed`, `allowed_warning` or `rejected`, `utilization` is 0 to 1 or `null`, `resets_at` is Unix time. |
 | `duration_seconds` | Wall time. |
 | `last_run_path` | This run's own file, `~/.cache/ansible-plaibook/last_run.<run_id>.json`. |
 | `targets` | One entry per reviewed PR, MR, commit or range. |
@@ -32,10 +37,12 @@ Each entry in `targets`:
 | `verdict` | See "Verdicts" below. |
 | `score`, `score_overall` | 0 to 100. |
 | `scores` | Per lens: `functionality`, `security`, `quality`. |
+| `models` | Models each stage actually ran on: `lens`, `verify`, `explore` lists, plus `agent` (the requested model). An empty stage list means that stage did not run. |
 | `findings_count` | `critical`, `major`, `minor`, `nit`. |
 | `findings` | The findings. See below. |
 | `cache_hit` | `true`: an earlier result for the same commit was replayed. No model ran. |
 | `skip_reason` | Why a `SKIPPED` review did not run. |
+| `merge_state` | PR and MR reviews: `state` is `clean`, `behind`, `conflicts`, `blocked`, `unstable`, `draft` or `unknown`. `behind_by` is how many base commits the head lacks, or `null`. `base` is the target branch. Informational: it never changes the verdict. Tell the user when the state is not `clean` or `unknown`, and whenever `behind_by` is above 0. |
 | `exploration_incomplete` | `true`: a file search did not finish. Say so in your report. |
 | `report` | The full findings.md text. |
 | `summary_run_scoped_path` | This run's `summary.json`. |
@@ -48,6 +55,7 @@ Each finding:
 | `severity` | `Critical`, `Major`, `Minor` or `Nit`. |
 | `file`, `line`, `start_line` | Location. |
 | `lens` | Which reviewer found it. |
+| `model` | The model that reported this finding. |
 | `description` | What is wrong. |
 | `evidence` | Code or text the finding is based on. |
 | `fix` | Suggested change. |

@@ -134,6 +134,73 @@
             | map(attribute='usage.input_tokens') | map('int') | list == [7, 7, 100]
         fail_msg: "usage={{ pipeline_agent_calls }}"
 
+    # The SDK runs Read/Grep/Glob inside one call, so verify_turn.yml never
+    # sees them: the dispatch file counts them, and keeps the latest
+    # rate-limit event from a failed or a successful call.
+    - name: Reset verify state before counting Claude CLI tool calls
+      ansible.builtin.include_tasks: verify_provider_failure_reset.yml
+      vars:
+        provider_case_family: claude_cli
+
+    - name: Clear the run-wide verify tool count and rate-limit event
+      ansible.builtin.set_fact:
+        pipeline_verify_tool_calls: 0
+        pipeline_claude_cli_rate_limit: null
+
+    - name: Write a timed-out Claude CLI attempt with an event, then a success with tool calls
+      ansible.builtin.copy:
+        dest: "{{ verify_provider_stub_file }}"
+        mode: "0600"
+        content: "{{ _claude_cli_responses | to_json }}"
+      vars:
+        _usage: { input_tokens: 5, output_tokens: 5, cache_write_tokens: 0, cache_read_tokens: 0, thinking_tokens: 0, total_tokens: 10 }
+        _claude_cli_responses:
+          calls: 0
+          responses:
+            - failed: true
+              msg: aknochow.claude.agent timed out after 900 seconds waiting on the Claude Agent SDK/CLI subprocess
+              rate_limit: { status: allowed_warning, rate_limit_type: five_hour, utilization: 0.9, resets_at: 1767225600, overage_status: null }
+            - text: ""
+              resolved_model: claude-opus-5-5
+              usage: {}
+              usage_normalized: "{{ _usage }}"
+              rate_limit: null
+              structured: { verdict: holds }
+              tool_calls:
+                - { id: t1, name: Read, input: { file_path: app.py } }
+                - { id: t2, name: Grep, input: { pattern: find_user } }
+                - { id: t3, name: StructuredOutput, input: { verdict: holds } }
+
+    - name: Run the timed-out Claude CLI attempt
+      ansible.builtin.include_role:
+        name: review
+        tasks_from: dispatch_verify_turn_attempt_claude_cli
+      vars:
+        verify_attempt_number: 1
+
+    - name: Confirm the failed attempt kept its event and counted no tool calls
+      ansible.builtin.assert:
+        that:
+          - pipeline_claude_cli_rate_limit.rate_limit_type == 'five_hour'
+          - pipeline_claude_cli_rate_limit.utilization == 0.9
+          - pipeline_verify_tool_calls | int == 0
+        fail_msg: "event={{ pipeline_claude_cli_rate_limit }} calls={{ pipeline_verify_tool_calls }}"
+
+    - name: Run the successful Claude CLI attempt
+      ansible.builtin.include_role:
+        name: review
+        tasks_from: dispatch_verify_turn_attempt_claude_cli
+      vars:
+        verify_attempt_number: 2
+        verify_dispatch_valid: false
+
+    - name: Confirm the SDK's own tool calls were counted and a null event kept the last one
+      ansible.builtin.assert:
+        that:
+          - pipeline_verify_tool_calls | int == 2
+          - pipeline_claude_cli_rate_limit.status == 'allowed_warning'
+        fail_msg: "event={{ pipeline_claude_cli_rate_limit }} calls={{ pipeline_verify_tool_calls }}"
+
     - name: A status-bearing auth failure still aborts
       block:
         - name: Reset verify state before the auth failure

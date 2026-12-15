@@ -1,0 +1,41 @@
+---
+# Read both async claude_cli lens jobs (dispatch_lens_claude_cli.yml).
+# The wait runs with failed_when: false, which rewrites failed, so a failed
+# call is one with msg and no structured: aknochow.claude.agent sets msg
+# only when it fails. A call that answered without structured output is
+# left to the lens asserts.
+#
+# Vars:
+#   _claude_cli_lens_jobs  the registered wait: results[0] Security, [1] Review
+
+- name: "Claude CLI: collect both lens results"
+  ansible.builtin.set_fact:
+    _claude_cli_security_raw: "{{ _claude_cli_lens_jobs.results[0] }}"
+    _claude_cli_review_raw: "{{ _claude_cli_lens_jobs.results[1] }}"
+
+# A usage limit on either lens is reported before any other failure.
+- name: "Claude CLI: stop on a usage limit (Security lens)"
+  ansible.builtin.include_tasks: claude_cli_limit_stop.yml
+  vars:
+    claude_cli_call_result: "{{ _claude_cli_security_raw }}"
+    claude_cli_call_label: Security lens
+
+- name: "Claude CLI: stop on a usage limit (Review lens)"
+  ansible.builtin.include_tasks: claude_cli_limit_stop.yml
+  vars:
+    claude_cli_call_result: "{{ _claude_cli_review_raw }}"
+    claude_cli_call_label: Review lens
+
+- name: "Claude CLI: re-raise a failed lens call (Security lens)"
+  ansible.builtin.include_tasks: claude_cli_limit_stop.yml
+  vars:
+    claude_cli_call_result: "{{ _claude_cli_security_raw }}"
+    claude_cli_call_label: Security lens
+    claude_cli_reraise: "{{ _claude_cli_security_raw.msg is defined and _claude_cli_security_raw.structured is not defined }}"
+
+- name: "Claude CLI: re-raise a failed lens call (Review lens)"
+  ansible.builtin.include_tasks: claude_cli_limit_stop.yml
+  vars:
+    claude_cli_call_result: "{{ _claude_cli_review_raw }}"
+    claude_cli_call_label: Review lens
+    claude_cli_reraise: "{{ _claude_cli_review_raw.msg is defined and _claude_cli_review_raw.structured is not defined }}"

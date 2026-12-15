@@ -260,6 +260,23 @@ def review_run_ids(workflow_runs: list[dict[str, Any]]) -> set[str]:
     return ids
 
 
+def review_workflow_suite_ids(workflow_runs: list[dict[str, Any]]) -> set[str]:
+    """Check suite ids of this caller workflow's own Actions runs.
+
+    A run that hits ``startup_failure`` leaves an empty suite with no
+    check runs, so the suite can only be tied to the workflow through the
+    Actions API (``check_suite_id`` on a run whose path is the caller).
+    """
+    ids: set[str] = set()
+    for run in workflow_runs:
+        if not str(run.get("path") or "").endswith(_REVIEW_WORKFLOW):
+            continue
+        suite_id = run.get("check_suite_id")
+        if suite_id is not None:
+            ids.add(str(suite_id))
+    return ids
+
+
 def workflow_paths(workflow_runs: list[dict[str, Any]]) -> dict[str, str]:
     """Map an Actions run id to the workflow file that created it."""
     paths: dict[str, str] = {}
@@ -290,6 +307,7 @@ def gate_state(
     check_runs: list[dict[str, Any]],
     check_suites: list[dict[str, Any]],
     review_ids: set[str] | None = None,
+    review_workflow_suites: set[str] | None = None,
 ) -> str:
     """Return waiting, failed, or passed for the non-review checks on one SHA.
 
@@ -297,10 +315,14 @@ def gate_state(
     In-progress work waits. An empty suite that is not completed waits,
     except the cursor app, which stays queued with no runs on this
     repository. An empty completed suite fails unless its conclusion is
-    success, skipped, or neutral. No other checks means passed, so a
-    repository without other CI still gets a review.
+    success, skipped, or neutral. An empty suite that this caller
+    workflow created (``review_workflow_suites``, from the Actions API)
+    is the review itself, for example a run that hit ``startup_failure``,
+    and never blocks. No other checks means passed, so a repository
+    without other CI still gets a review.
     """
     trusted = review_ids or set()
+    own_empty = review_workflow_suites or set()
     others = [run for run in check_runs if not _is_review_check(run, trusted)]
     review_suites = _review_suite_ids(check_runs, trusted)
     if any(run.get("status") != "completed" for run in others):
@@ -309,7 +331,7 @@ def gate_state(
         suite_id = suite.get("id")
         runs_in = [run for run in check_runs if (run.get("check_suite") or {}).get("id") == suite_id]
         if not runs_in:
-            if suite_id in review_suites:
+            if suite_id in review_suites or str(suite_id) in own_empty:
                 continue
             app = suite.get("app") or {}
             slug = str(app.get("slug") or "") if isinstance(app, dict) else ""
@@ -809,7 +831,7 @@ def gate(repo: str, sha: str, ignore_run_id: str = "") -> str:
     runs, suites = without_own_run(runs, suites, ignore_run_id)
     workflow_runs = _workflow_runs_for_sha(repo, sha)
     runs = latest_check_runs(runs, workflow_paths(workflow_runs))
-    return gate_state(runs, suites, review_run_ids(workflow_runs))
+    return gate_state(runs, suites, review_run_ids(workflow_runs), review_workflow_suite_ids(workflow_runs))
 
 
 def open_check(repo: str, sha: str, pr: str) -> int:

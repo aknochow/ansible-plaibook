@@ -86,9 +86,9 @@ httpx==0.28.1 \
 idna==3.20 \
     --hash=sha256:a7db850025b95ded1eae8a46181a1a6c56c92c96f0e2b005d9ff8dc0210cab44 \
     --hash=sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c
-openshell==0.1.11 \
-    --hash=sha256:7b0015c46564e4f3c218a8c101a9da871c8b6ad2ad07144dd05a0e3470cb969b \
-    --hash=sha256:d1812c7ad08b496c441f71c8c1dec5d516978a96fc496c7e954e679e792e013b
+openshell==0.1.12 \
+    --hash=sha256:5cee2a70ce7f38a0aeef24e9fb0b7cfd4e7268dc382a5b8cafb6fb80f560ce4b \
+    --hash=sha256:d36a64dd0cf4dac7e8cff1ae44bdac6d919dfa11454c2cc2c5cfe7120c9d8bfb
 protobuf==7.36.2 \
     --hash=sha256:497d0463ff3316681da6c0b9e8d06cb465d61abce00b613ab42226175644d1bb \
     --hash=sha256:89f23aa53c24553a2416fd4fd1ec06f74fa42b14b546d8883128813f775bbfd2 \

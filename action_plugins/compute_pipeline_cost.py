@@ -54,6 +54,7 @@ guards in the sibling plugins.
 """
 from __future__ import annotations
 
+import math
 import re
 
 from ansible.plugins.action import ActionBase
@@ -108,6 +109,25 @@ def _usage_value_lenient(call: dict, key: str) -> int:
     return int((call.get("usage") or {}).get(key) or 0)
 
 
+def _observed_cost(call: dict) -> float | None:
+    """The cost the provider measured for this call, or None.
+
+    claude_cli calls carry observed_cost_usd, the Agent SDK's own
+    total_cost_usd. On a subscription it is what the call would cost on
+    the API, not a bill. A missing, empty, non-numeric or zero value is
+    None, so the call falls back to the rate table: zero means no data,
+    as it does for cost_in_usd_ticks, and must not hide an unpriced model.
+    """
+    value = call.get("observed_cost_usd")
+    if value is None or value == "" or isinstance(value, bool):
+        return None
+    try:
+        cost = float(value)
+    except (TypeError, ValueError):
+        return None
+    return cost if math.isfinite(cost) and cost > 0 else None
+
+
 def compute_pipeline_cost(pipeline_agent_calls: list[dict], pipeline_pricing_table: dict) -> dict:
     missing_model = sum(1 for call in pipeline_agent_calls if "model" not in call)
     if missing_model:
@@ -134,7 +154,10 @@ def compute_pipeline_cost(pipeline_agent_calls: list[dict], pipeline_pricing_tab
         if _model_base(model) in pipeline_pricing_table:
             continue
         model_calls = [call for call in pipeline_agent_calls if call["model"] == model]
-        if model_calls and all(_usage_value_lenient(call, "cost_in_usd_ticks") for call in model_calls):
+        if model_calls and all(
+            _usage_value_lenient(call, "cost_in_usd_ticks") or _observed_cost(call) is not None
+            for call in model_calls
+        ):
             continue
         unpriced_models.append(model)
 
@@ -144,6 +167,10 @@ def compute_pipeline_cost(pipeline_agent_calls: list[dict], pipeline_pricing_tab
     usd_per_tick = 1e-10
     call_costs = []
     for call in pipeline_agent_calls:
+        observed = _observed_cost(call)
+        if observed is not None:
+            call_costs.append(observed)
+            continue
         ticks = _usage_value_lenient(call, "cost_in_usd_ticks")
         if ticks:
             call_costs.append(ticks * usd_per_tick)

@@ -77,13 +77,27 @@ class InvalidFindingsEncodingError(ValueError):
     """
 
 
-def coerce_findings_encoding(value: list | str, label: str) -> list[dict]:
+def coerce_findings_encoding(value: list | str, label: str, model: str | None = None) -> list[dict]:
     """Coerce a findings value into a real list of dicts, tolerating a JSON-encoded string.
 
     `value` is expected to already have passed through `| default([])` at
     the call site for the "key entirely absent" case -- this only handles
     "present, but the wrong type" (a JSON-encoded string, or anything else).
     An already-correct empty or non-empty list passes through unchanged.
+
+    When `model` is a non-empty string, every returned finding dict is
+    stamped with `model: <model>` -- the per-finding producing-model
+    attribution merge.yml tags lens findings with (and explore_turn.yml
+    tags exploration findings with), so summary.json consumers can see
+    which model reported each finding without cross-referencing stage
+    configuration. Stamps a COPY, never the caller's dicts: findings
+    dicts come straight out of model-controlled structured output, and
+    mutating them in place would leak this stamp into any other
+    registered copy of the same data (e.g. the raw lens debug dump).
+    A finding that already carries a `model` key keeps its existing
+    value only when an empty `model` is passed; a non-empty `model`
+    always overwrites, because the caller's dispatch-stage attribution
+    is authoritative over whatever the model echoed about itself.
     """
     if isinstance(value, list):
         result = value
@@ -113,6 +127,8 @@ def coerce_findings_encoding(value: list | str, label: str) -> list[dict]:
             f"{non_dict_indices} after coercion -- the model's structured output is "
             "malformed beyond a simple string-encoding quirk"
         )
+    if isinstance(model, str) and model:
+        result = [dict(finding, model=model) for finding in result]
     return result
 
 
@@ -120,7 +136,7 @@ class ActionModule(ActionBase):
     """Coerce a findings value into a real list, tolerating a JSON-encoded-string quirk."""
 
     _requires_connection = False
-    _VALID_ARGS = frozenset(("value", "label"))
+    _VALID_ARGS = frozenset(("value", "label", "model"))
 
     def run(self, tmp=None, task_vars=None):
         if task_vars is None:
@@ -135,7 +151,9 @@ class ActionModule(ActionBase):
             return result
 
         try:
-            findings = coerce_findings_encoding(self._task.args["value"], self._task.args["label"])
+            findings = coerce_findings_encoding(
+                self._task.args["value"], self._task.args["label"], self._task.args.get("model")
+            )
         except InvalidFindingsEncodingError as exc:
             result["failed"] = True
             result["msg"] = str(exc)

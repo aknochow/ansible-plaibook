@@ -365,9 +365,16 @@ def failure_message_from_result(payload: object) -> str:
     return "task failed"
 
 
+def _cache_dir() -> str:
+    """plaibook.paths.cache_dir(), repeated here: callbacks load this file without the package."""
+    xdg = (os.environ.get("XDG_CACHE_HOME") or "").strip()
+    base = xdg if os.path.isabs(xdg) else os.path.join(os.environ.get("HOME") or os.path.expanduser("~"), ".cache")
+    return os.path.join(base, "ansible-plaibook")
+
+
 def _allowed_roots() -> list[str]:
     roots: list[str] = []
-    cache_tmp = os.path.join(os.path.expanduser("~"), ".cache", "ansible-plaibook", "tmp")
+    cache_tmp = os.path.join(_cache_dir(), "tmp")
     for raw in (tempfile.gettempdir(), cache_tmp):
         try:
             real = os.path.realpath(raw)

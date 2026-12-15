@@ -49,14 +49,36 @@ status: stable
 | `review_openai_continuity_max_completion_tokens` | `review_openai_max_completion_tokens` | Completion budget for the no-tool continuity audit; prevents reasoning models from exhausting a small structured-output budget before returning JSON. |
 | `review_omit_generated_diff_files` | `true` | Replace generated lockfile hunks (`uv.lock`, `plaibook/hashed/*-requirements.txt`, and the other built-in lockfile names) with a path and line-count stub in `review_lens_diff`. Quoted git headers are parsed too, including `core.quotePath` octal escapes and a rename with one quoted path. A rename is stubbed only when both paths are lockfiles, so a rename from `uv.lock` to a source file stays in the lens diff. A header that cannot be parsed stays in the lens diff and Ansible warns. `review_full_diff` is unchanged, so verify and findings still see the real diff. |
 | `review_explore_tool_timeout_seconds` | `120` | Per-search wall-clock ceiling, enforced with `subprocess.run(timeout=)` so ansible-core 2.16 (Python 3.10) still caps grep. A failed or timed-out search is an error tool result, never an empty result. |
-| `review_explore_max_tool_calls` | `12` | Total read-only exploration tool calls per target. |
+| `review_explore_max_tool_calls` | `12` | Total read-only exploration tool calls per target. Does not cap `claude_cli`, whose tools run inside the Agent SDK; `review_explore_claude_cli_max_turns` bounds that agent instead. |
 | `review_verify_model` | `claude-haiku-4-5` | Model used for the independent Critical/Major verification pass, deliberately a cheaper tier than the lens dispatch, since verification is lower-stakes per call and runs more often. |
+| `review_claude_cli_model` | unset: the Claude Code default for your plan | Lens model when `agent_family=claude_cli`. Env `ANSIBLE_REVIEW_CLAUDE_CLI_MODEL`. Explore and verify do not inherit it. See [Your own Claude Code login](models.md#your-own-claude-code-login-agent_family-claude_cli). |
+| `review_explore_claude_cli_model` | unset: the Claude Code default | Explore model for `claude_cli`. Env `ANSIBLE_REVIEW_EXPLORE_CLAUDE_CLI_MODEL`. |
+| `review_verify_claude_cli_model` | unset: the Claude Code default | Verify and continuity audit model for `claude_cli`. Env `ANSIBLE_REVIEW_VERIFY_CLAUDE_CLI_MODEL`. |
+| `review_claude_cli_effort` | `high` | Effort for every `claude_cli` call: lenses, explore, verify and the continuity audit. Env `ANSIBLE_REVIEW_CLAUDE_CLI_EFFORT`. |
+| `review_claude_cli_max_turns` | `2` | Turns for one `claude_cli` lens call. Two lets the model retry a declined structured-output call. Env `ANSIBLE_REVIEW_CLAUDE_CLI_MAX_TURNS`. |
+| `review_explore_claude_cli_max_turns` | `25` | Turns for the `claude_cli` explore agent, including its file reads and searches. Env `ANSIBLE_REVIEW_EXPLORE_CLAUDE_CLI_MAX_TURNS`. |
+| `review_verify_claude_cli_max_turns` | `25` | Turns for one `claude_cli` verify agent. Env `ANSIBLE_REVIEW_VERIFY_CLAUDE_CLI_MAX_TURNS`. |
+| `review_claude_cli_timeout` | `900` | Seconds one `claude_cli` call may run. Env `ANSIBLE_REVIEW_CLAUDE_CLI_TIMEOUT`. |
+| `review_claude_cli_setting_sources` | `[]` | Claude Code settings the review session loads. `[]` loads none, so the reviewed repository's `CLAUDE.md`, hooks and skills cannot steer its own review. Change it only with `-e`; it has no environment variable. |
 
 ## Operator context
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `review_extra_notes` | n/a | Free-text, run-only, **trusted** operator context threaded into every lens's system prompt (unlike the diff itself, which is untrusted). Not persisted anywhere. Guidance, not an override. A note claiming something is fine doesn't exempt it from the validation chain if it plainly isn't. |
+
+## Where files go
+
+plaibook follows the XDG Base Directory spec, on macOS too. An XDG variable that is unset or not an absolute path is ignored.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `review_output_base` | `$XDG_DATA_HOME/ansible-plaibook/reviews` (`~/.local/share/ansible-plaibook/reviews`) | Reports: one directory per target, then one per review, with `findings.md` and `summary.json`. The next round's briefing and the same-commit fast path read the latest one. |
+| `review_legacy_output_base` | `~/reviews` | Where reports went before 0.1.37. While `review_output_base` is the default directory and has no prior review for a target, the briefing reads that target's latest review from here. A `review_output_base` set to any other directory never reads it. `''` turns it off, including when `review_output_base` is set to the default path. `plai review --ee` never reads it, because the container would see every repository's old reports. |
+| `review_run_ledger_dir` | `ANSIBLE_REVIEW_RUN_LEDGER_DIR`, then `$XDG_DATA_HOME/ansible-plaibook/ledger` | One `<host>.jsonl` per machine, one line per run. It was in `~/.cache/ansible-plaibook/ledger` before 0.1.37; new lines go to the new directory. |
+| `review_write_artifact` | `false` | Also writes the report to `artifacts/` in the reviewed checkout, for a CI job that uploads files from its workspace. Off by default, so a local review leaves no files in the repository. |
+
+The cache is `$XDG_CACHE_HOME/ansible-plaibook` (`~/.cache/ansible-plaibook`): clones, logs, collections, the sandbox runtime, and `last_run.<run_id>.json`. Deleting it loses no report and no ledger line. `plai prune` lists and removes old files from the cache, and old reports with `--reports --older-than`; see [Cleaning up](getting-started.md#cleaning-up).
 
 ## Sandbox/cleanup
 
@@ -65,7 +87,7 @@ status: stable
 | `cleanup_sandbox_onfail` | `true` | Tears the sandbox down even after a failed run. Set `false` to leave a failed run's sandbox up for debugging. |
 | `review_clone_timeout` | `600` | Seconds one clone step may run before Ansible stops it. A branch review clones in one step. A PR/MR review makes a blobless partial clone in four steps, each with this limit: the clone, the head-ref fetch, the checkout, and the download of the base-side files the review reads. A timeout fails the run and is not retried. Network errors that match `review_clone_transient_pattern` are retried `review_clone_retries` times. |
 | `review_cleanup_clone` | `true` | Deletes the PR or branch review clone when the review ends, including after a failure. `plai review` also deletes the run's scratch directory after Ctrl-C or a timeout. Set `false` to keep the clone and print its path. |
-| `review_log_retention_days` | `14` | `plai review` only. Before each run, removes `last_run.<run_id>.json` files, task-failure logs, leftover scratch and clones, and `debug_prompts/<target>` directories (each run of a target rewrites its own) older than this many days from `~/.cache/ansible-plaibook`. Skipped while another `plai review` is running. Reports, the ledger, and collections are never removed. `0` keeps everything; the maximum is `36500`. |
+| `review_log_retention_days` | `14` | `plai review` only. Before each run, removes `last_run.<run_id>.json` files, task-failure logs, leftover scratch and clones, and `debug_prompts/<target>` directories (each run of a target rewrites its own) older than this many days from the cache (`~/.cache/ansible-plaibook`). Skipped while another `plai review` is running. Reports, the ledger, and collections are never removed. `0` keeps everything; the maximum is `36500`. |
 | `sandbox_policy` | Filesystem paths, no network rules | Passed to `aknochow.openshell.sandbox`. Sandbox commands have no egress. Any explicit policy **replaces** this one, including `network_policies`. `{}` keeps the image's own policy, which may never activate. |
 | `sandbox_workspace` | `OPENSHELL_WORKSPACE`, then `default` | OpenShell workspace for the review sandbox. |
 | `sandbox_tls_source` | n/a | Overrides the sandbox's TLS source when the default doesn't apply. |
