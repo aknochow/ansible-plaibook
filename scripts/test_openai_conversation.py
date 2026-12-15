@@ -510,9 +510,12 @@ class TestOpenaiEndpointDisplay:
             ("https://api.x.ai:8443/v1", "https://api.x.ai:8443/v1"),
             ("http://127.0.0.1:8000/v1", "http://127.0.0.1:8000/v1"),
             ("http://localhost:11434", "http://localhost:11434"),
+            # No hostname to rebuild from: never echo the raw string,
+            # which may carry userinfo credentials into job output.
+            ("http://user:secret@", "<redacted endpoint>"),
+            ("not a url", "<redacted endpoint>"),
             ("", ""),
             (None, ""),
-            ("not a url", "not a url"),
         ],
     )
     def test_display_strips_userinfo(self, url, expected):

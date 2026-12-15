@@ -185,10 +185,17 @@ def openai_endpoint_display(base_url: str) -> str:
         parsed = urlsplit(str(base_url or "").strip())
     except ValueError:
         return "<unparseable endpoint>"
+    if not base_url:
+        return ""
     host = parsed.hostname or ""
+    if not host:
+        # No hostname to rebuild from (e.g. userinfo-only input such as
+        # http://user:secret@): NEVER echo the raw string -- it may carry
+        # credentials into job output and CI logs.
+        return "<redacted endpoint>"
     port = f":{parsed.port}" if parsed.port else ""
     path = parsed.path or ""
-    return f"{parsed.scheme}://{host}{port}{path}" if host else str(base_url or "")
+    return f"{parsed.scheme}://{host}{port}{path}"
 
 
 def openai_endpoint_allows_credential(base_url: str) -> bool:
