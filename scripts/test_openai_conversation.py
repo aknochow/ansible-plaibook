@@ -450,3 +450,48 @@ class TestOpenaiIsXaiEndpoint:
         from openai_conversation import openai_is_xai_endpoint
 
         assert openai_is_xai_endpoint(url) is False
+
+
+class TestOpenaiEndpointAllowsCredential:
+    """HTTPS-or-loopback policy for sending provider credentials.
+
+    The Nit from #333's review round: an http:// OPENAI_BASE_URL would
+    silently receive the OpenAI key in cleartext. HTTP is only for
+    loopback (local routers with the documented dummy key).
+    """
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://api.openai.com/v1",
+            "https://api.x.ai/v1",
+            "https://router.internal:8000/v1",
+            "http://localhost:11434/v1",  # Ollama
+            "http://localhost.:8000/v1",
+            "http://127.0.0.1:8000/v1",
+            "http://[::1]:8080/v1",
+            "https://localhost:8000/v1",
+        ],
+    )
+    def test_allowed_endpoints(self, url):
+        from openai_conversation import openai_endpoint_allows_credential
+
+        assert openai_endpoint_allows_credential(url) is True
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://api.openai.com/v1",  # cleartext non-loopback: fail closed
+            "http://192.168.1.5:8000/v1",  # LAN host is not loopback
+            "HTTP://example.com/v1",
+            "ftp://api.openai.com",
+            "//api.openai.com/v1",  # no scheme
+            "",
+            None,
+            "not a url",
+        ],
+    )
+    def test_refused_endpoints(self, url):
+        from openai_conversation import openai_endpoint_allows_credential
+
+        assert openai_endpoint_allows_credential(url) is False

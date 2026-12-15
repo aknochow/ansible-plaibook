@@ -91,7 +91,12 @@
         'guardian_forced_needs_changes': guardian_forced_needs_changes | default(false) | bool,
         'guardian_blocking_rule_ids': guardian_blocking_findings | default([]) | map(attribute='rule_id') | list | unique | list,
         'exploration_incomplete': review_exploration_incomplete | default(false) | bool,
-        'lens_model_failures': review_lens_model_failures | default([]),
+        # Whole-run aggregate: failures from every target, not just the
+        # last one (lenses.yml resets the per-target list each target;
+        # pipeline_lens_model_failures accumulates across them). Each
+        # entry carries its target. Per-target lists live in the
+        # targets[] entries below and in each target's summary.json.
+        'lens_model_failures': (pipeline_lens_model_failures | default([])) + (review_lens_model_failures | default([])),
         'explore_tool_calls': pipeline_explore_tool_calls | default(0) | int,
         'verify_tool_calls': pipeline_verify_tool_calls | default(0) | int,
         'rate_limit': pipeline_claude_cli_rate_limit | default(none)

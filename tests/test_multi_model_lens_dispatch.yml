@@ -214,6 +214,7 @@
           - security_results | length == 3
           - review_results | length == 2
           - review_lens_model_failures | length == 2
+          - review_lens_model_failures | map(attribute='target') | unique | list == ['test/multi-model-fixture#9']
           - review_lens_model_failures | selectattr('model', 'equalto', 'stub-model-c-fails') | map(attribute='lens') | list == ['both']
           - review_lens_model_failures | selectattr('model', 'equalto', 'stub-model-d-review-fails') | map(attribute='lens') | list == ['review']
           - pipeline_agent_calls | selectattr('lens', 'equalto', 'security') | list | length == 3
@@ -281,6 +282,29 @@
           failures={{ summary_data.lens_model_failures | default('MISSING') }},
           findings={{ summary_data.findings | to_json }}
         success_msg: "PASSED: summary.json names both lens models, the failed model, and per-finding attribution."
+
+    - name: Run lenses.yml again as a second target (review_number 10)
+      ansible.builtin.include_role:
+        name: review
+        tasks_from: lenses
+        public: true
+      vars:
+        review_number: "10"
+
+    - name: Assert the run-scoped accumulator kept the first target's failures
+      ansible.builtin.assert:
+        that:
+          # The per-target list was reset for target #10 and holds its own failures.
+          - review_lens_model_failures | length == 2
+          - review_lens_model_failures | map(attribute='target') | unique | list == ['test/multi-model-fixture#10']
+          # The run-scoped accumulator holds target #9's failures, target-stamped.
+          - pipeline_lens_model_failures | length == 2
+          - pipeline_lens_model_failures | map(attribute='target') | unique | list == ['test/multi-model-fixture#9']
+          - pipeline_lens_model_failures | selectattr('model', 'equalto', 'stub-model-c-fails') | map(attribute='lens') | list == ['both']
+        fail_msg: >-
+          Cross-target accumulation failed: current={{ review_lens_model_failures | to_json }},
+          accumulated={{ pipeline_lens_model_failures | default('UNDEFINED') | to_json }}
+        success_msg: "PASSED: target #9's failures accumulated run-scoped; #10's are current."
 
     - name: Clean up the fixture output directory
       ansible.builtin.file:

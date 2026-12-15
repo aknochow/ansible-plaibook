@@ -30,6 +30,26 @@
     _openai_security_raw: {}
     _openai_review_raw: {}
 
+# Fail closed BEFORE any credential is passed: HTTPS for non-loopback
+# endpoints, HTTP only for loopback (openai_endpoint_allows_credential,
+# unit-tested). A cleartext OPENAI_BASE_URL must be a configuration
+# error, not a silent key leak.
+- name: "Multi-model: refuse to send credentials to a cleartext non-loopback endpoint"
+  vars:
+    _policy_base_url: >-
+      {{ lookup('ansible.builtin.env', 'OPENAI_BASE_URL')
+         | default(lookup('ansible.builtin.env', 'ANSIBLE_OPENAI_BASE_URL'), true)
+         | default('https://api.x.ai/v1' if (_multi_model_item is match('(?i)^grok')) else 'https://api.openai.com/v1', true) }}
+  ansible.builtin.assert:
+    that:
+      - _policy_base_url | openai_endpoint_allows_credential
+    fail_msg: >-
+      Refusing to send provider credentials to {{ _policy_base_url }}:
+      multi-model dispatch requires HTTPS for non-loopback endpoints.
+      HTTP is only allowed for loopback hosts (a local router such as
+      Ollama or vLLM, using the documented dummy OPENAI_API_KEY). Fix
+      OPENAI_BASE_URL (or ANSIBLE_OPENAI_BASE_URL) or the model list.
+
 - name: "Multi-model: dispatch both lenses for {{ _multi_model_item }}"
   block:
     - name: "Multi-model: run the OpenAI lens dispatch for {{ _multi_model_item }}"
@@ -116,6 +136,7 @@
       ansible.builtin.set_fact:
         review_lens_model_failures: >-
           {{ review_lens_model_failures + [{
+               'target': review_org_repo + '#' + review_number,
                'model': _multi_model_item,
                'lens': 'review' if ((_openai_security_raw.structured is defined) and not (_openai_review_raw.structured is defined))
                        else ('security' if ((_openai_review_raw.structured is defined) and not (_openai_security_raw.structured is defined))

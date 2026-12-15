@@ -173,6 +173,30 @@ def openai_tool_calls_with_input(tool_calls: list) -> list:
     return wrapped
 
 
+def openai_endpoint_allows_credential(base_url: str) -> bool:
+    """True when provider credentials may be sent to this endpoint.
+
+    Policy for the multi-model lens dispatch: HTTPS for any non-loopback
+    host; HTTP only for loopback (a local router such as Ollama or vLLM
+    with the documented dummy OPENAI_API_KEY). A cleartext non-loopback
+    endpoint fails closed -- the wrapper asserts this before dispatch
+    rather than silently sending the key.
+    """
+    try:
+        parsed = urlsplit(str(base_url or "").strip())
+    except ValueError:
+        return False
+    if parsed.scheme.lower() == "https":
+        return True
+    if parsed.scheme.lower() != "http":
+        return False
+    host = parsed.hostname
+    if not host:
+        return False
+    host = host.lower().rstrip(".")  # terminal FQDN dot, same as the xAI check
+    return host == "localhost" or host == "::1" or host.startswith("127.")
+
+
 def openai_is_xai_endpoint(base_url: str) -> bool:
     """True only for an HTTPS URL whose actual host is exactly api.x.ai.
 
@@ -453,6 +477,7 @@ class FilterModule:
             "openai_instruction_role": openai_instruction_role,
             "openai_reasoning_tokens": openai_reasoning_tokens,
             "openai_is_xai_endpoint": openai_is_xai_endpoint,
+            "openai_endpoint_allows_credential": openai_endpoint_allows_credential,
             "xai_stop_reason": xai_stop_reason,
             "xai_lens_needs_transport_retry": xai_lens_needs_transport_retry,
             "xai_provider_error_message": xai_provider_error_message,

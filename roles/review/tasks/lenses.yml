@@ -164,6 +164,11 @@
 - name: Reset per-target multi-model accumulators
   when: review_multi_model_dispatch | bool
   ansible.builtin.set_fact:
+    # Run-scoped accumulator for last_run.json (the whole-run summary
+    # serializes this plus the current target's list, so failures from
+    # earlier targets are never silently lost). Each failure record
+    # already carries its target; see dispatch_lens_openai_multi.yml.
+    pipeline_lens_model_failures: "{{ (pipeline_lens_model_failures | default([])) + (review_lens_model_failures | default([])) }}"
     security_results: []
     review_results: []
     review_lens_model_failures: []
