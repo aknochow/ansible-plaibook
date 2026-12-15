@@ -158,6 +158,26 @@
               {{ ansible_failed_result.msg | default('no failure at all') }}
             success_msg: "PASSED: blank model IDs rejected before any dispatch."
 
+    - name: Whitespace-padded model IDs must be rejected
+      block:
+        - ansible.builtin.include_role:
+            name: review
+            tasks_from: lenses
+            public: true
+          vars:
+            review_lens_models:
+              - "gpt-6-luna"
+              - " grok-4.7 "
+      rescue:
+        - name: Assert the rejection fired with the configuration error
+          ansible.builtin.assert:
+            that:
+              - "'review_lens_models must be a list of model id strings' in (ansible_failed_result.msg | default(''))"
+            fail_msg: >-
+              Padded model IDs were not rejected loudly:
+              {{ ansible_failed_result.msg | default('no failure at all') }}
+            success_msg: "PASSED: padded model IDs rejected before any dispatch."
+
     - name: Clean up the fixture output directory
       ansible.builtin.file:
         path: "{{ fixture_output.path }}"

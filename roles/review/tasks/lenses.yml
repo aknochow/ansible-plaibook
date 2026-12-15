@@ -143,17 +143,19 @@
       # A scalar string would loop over its characters, and a mapping
       # over its KEYS -- either way dispatching nonsense as model ids
       # against the live provider. reject('string') below only works on
-      # a real list, so the scalar/mapping exclusions must come first,
-      # and every entry must be a nonblank string: a blank id would
-      # otherwise be dispatched as a model and surface as a bogus
-      # partial-failure entry instead of a configuration error.
-      # Per-entry endpoint mappings ({model, base_url, ...}) are a
-      # planned follow-up and will change this check deliberately.
+      # a real list, so the scalar/mapping exclusions must come first.
+      # Blank entries are rejected, and so are padded entries: the
+      # dispatch must never receive an id the operator did not write
+      # verbatim (" gpt-6-luna " fails at the provider and eats
+      # coverage -- fix the list instead). Per-entry endpoint mappings
+      # ({model, base_url, ...}) are a planned follow-up and will
+      # change this check deliberately.
       - review_lens_models is sequence
       - review_lens_models is not string
       - review_lens_models is not mapping
       - review_lens_models | reject('string') | list | length == 0
       - review_lens_models | map('trim') | list | select('equalto', '') | list | length == 0
+      - (review_lens_models | map('trim') | list) == (review_lens_models | list)
     fail_msg: >-
       review_lens_models must be a list of model id strings for
       agent_family=openai (got agent_family='{{ agent_family }}',
