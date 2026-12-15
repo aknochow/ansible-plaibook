@@ -347,7 +347,7 @@ review_output_base: "{{ review_default_output_base }}"
 # is the default and it has no prior review for a target, briefing.yml
 # looks here, so the next round still gets its briefing. Set it to '' to
 # stop; that is the only way when review_output_base is set to the default
-# path itself.
+# path itself. plai prune --migrate moves the old reports.
 review_legacy_output_base: "{{ 'legacy_reviews' | plaibook_dir }}"
 
 # Append-only JSONL ledger of every run: one object per line carrying
@@ -370,7 +370,7 @@ review_run_ledger_enabled: "{{ lookup('ansible.builtin.env', 'ANSIBLE_REVIEW_RUN
 # machines silently loses entries.
 # Data, not cache: deleting the cache must not lose the ledger. Before the
 # XDG paths it was ~/.cache/ansible-plaibook/ledger; new lines go here,
-# and the old file stays where it is until you move it.
+# and plai prune --migrate moves the old file.
 review_run_ledger_dir: "{{ lookup('ansible.builtin.env', 'ANSIBLE_REVIEW_RUN_LEDGER_DIR') | default(review_data_dir ~ '/ledger', true) }}"
 review_run_ledger_host: "{{ lookup('ansible.builtin.env', 'ANSIBLE_REVIEW_RUN_LEDGER_HOST') | default(lookup('pipe', 'hostname -s 2>/dev/null || uname -n'), true) | lower | regex_replace('[^a-z0-9_.-]', '-') }}"
 review_run_ledger_path: "{{ review_run_ledger_dir }}/{{ review_run_ledger_host }}.jsonl"
