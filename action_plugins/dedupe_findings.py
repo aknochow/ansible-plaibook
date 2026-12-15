@@ -105,7 +105,7 @@ def _survivor_rank(finding: dict, severity_points: dict[str, float]) -> tuple[bo
     return finding.get("evidence_status") != "refuted", severity_points[finding["severity"]]
 
 
-def _lower_key(key):
+def _lower_key(key: str | tuple) -> str | tuple[str, ...]:
     """Case-fold a dedup key: a string as-is, or each tuple element.
 
     The multi-model key is a TUPLE of (file, line, title): a delimiter-
