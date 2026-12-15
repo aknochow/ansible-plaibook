@@ -568,3 +568,39 @@ class TestOpenaiIsLoopbackEndpoint:
         from openai_conversation import openai_is_loopback_endpoint
 
         assert openai_is_loopback_endpoint(url) is False
+
+
+class TestOpenaiLensResultValid:
+    """Full lens-result validation: a findings-less mapping is not coverage."""
+
+    @pytest.mark.parametrize(
+        "result",
+        [
+            {"structured": {"findings": [{"file": "a.py", "line": 1}], "scores": {"security": 80}}},
+            {"structured": {"findings": [], "scores": {}}},  # empty list: valid clean result
+            {"structured": {"findings": '[{"file": "a.py"}]', "scores": {}}},  # JSON-string quirk
+        ],
+    )
+    def test_valid_results(self, result):
+        from openai_conversation import openai_lens_result_valid
+
+        assert openai_lens_result_valid(result) is True
+
+    @pytest.mark.parametrize(
+        "result",
+        [
+            {"structured": {"scores": {"security": 80}}},  # no findings key: silent non-coverage if accepted
+            {"structured": {"findings": None, "scores": {}}},
+            {"structured": {}},
+            {"structured": None},
+            {},
+            None,
+            "not a result",
+            {"structured": {"findings": 42}},  # non-list non-string: malformed at dispatch, not a merge crash
+            {"structured": {"findings": {"a": 1}}},
+        ],
+    )
+    def test_invalid_results(self, result):
+        from openai_conversation import openai_lens_result_valid
+
+        assert openai_lens_result_valid(result) is False

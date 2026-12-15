@@ -253,6 +253,29 @@ def openai_endpoint_allows_credential(base_url: str) -> bool:
     return _hostname_is_loopback(host)
 
 
+def openai_lens_result_valid(result: object) -> bool:
+    """True when a raw lens result carries the structured findings it promised.
+
+    The dispatch gates use this instead of testing ``structured`` alone:
+    a mapping without a ``findings`` key (or a null one) would otherwise
+    pass, be accumulated as coverage, and merge as zero findings --
+    silent non-coverage. ``findings`` may be a list (the schema shape)
+    or a string (the JSON-encoded-string quirk coerce_findings_encoding
+    exists to decode); anything else is malformed here, so the model is
+    recorded as a failure at dispatch time rather than crashing the
+    merge later. An empty list is a valid clean result.
+    """
+    if not isinstance(result, dict):
+        return False
+    structured = result.get("structured")
+    if not isinstance(structured, dict):
+        return False
+    findings = structured.get("findings")
+    if findings is None:
+        return False
+    return isinstance(findings, (list, str))
+
+
 def openai_is_xai_endpoint(base_url: str) -> bool:
     """True only for an HTTPS URL whose actual host is exactly api.x.ai.
 
@@ -536,6 +559,7 @@ class FilterModule:
             "openai_endpoint_allows_credential": openai_endpoint_allows_credential,
             "openai_endpoint_display": openai_endpoint_display,
             "openai_is_loopback_endpoint": openai_is_loopback_endpoint,
+            "openai_lens_result_valid": openai_lens_result_valid,
             "xai_stop_reason": xai_stop_reason,
             "xai_lens_needs_transport_retry": xai_lens_needs_transport_retry,
             "xai_provider_error_message": xai_provider_error_message,

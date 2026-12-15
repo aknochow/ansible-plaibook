@@ -176,10 +176,12 @@
 - name: "OpenAI: fail loudly if the Security agent produced no structured output"
   ansible.builtin.assert:
     that:
-      # is mapping, not is defined: a provider response with
-      # structured: null IS defined and would otherwise pass, then read
-      # as zero findings -- silent non-coverage.
-      - _openai_security_raw.structured is defined and _openai_security_raw.structured is mapping
+      # openai_lens_result_valid, not a bare is-defined/is-mapping test:
+      # structured: null IS defined and a findings-less mapping IS a
+      # mapping -- both would otherwise pass and read as zero findings,
+      # silent non-coverage. The filter requires structured to be a
+      # real mapping AND findings to be present as a list or JSON string.
+      - _openai_security_raw | openai_lens_result_valid
     fail_msg: >-
       Security lens ({{ review_openai_model }}, agent_family=openai) produced no
       .structured output despite response_format being set
@@ -189,8 +191,8 @@
 - name: "OpenAI: fail loudly if the Review agent produced no structured output"
   ansible.builtin.assert:
     that:
-      # is mapping, not is defined -- see the Security assert above.
-      - _openai_review_raw.structured is defined and _openai_review_raw.structured is mapping
+      # Same full lens-result validation as the Security assert above.
+      - _openai_review_raw | openai_lens_result_valid
     fail_msg: >-
       Review lens ({{ review_openai_model }}, agent_family=openai) produced no
       .structured output despite response_format being set
