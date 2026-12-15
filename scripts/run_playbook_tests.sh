@@ -112,7 +112,7 @@ run_playbook() {
       ANSIBLE_LIBRARY="${STUB_LIBRARY}${ANSIBLE_LIBRARY:+:${ANSIBLE_LIBRARY}}" \
       VERIFY_PROVIDER_STUB_FILE="${work}/verify_provider_stub.json" \
       OPENAI_CHAT_STUB_FILE="${work}/openai_chat_stub.json" \
-      OPENAI_API_KEY="${OPENAI_API_KEY:-stub-not-used}" \
+      OPENAI_API_KEY="stub-not-used" \
       ansible-playbook "${pb}" >"${results}/${name}.log" 2>&1
   else
     HOME="${work}/home" TMPDIR="${work}/tmp" ANSIBLE_ASYNC_DIR="${work}/async" \

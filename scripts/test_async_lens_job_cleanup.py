@@ -77,8 +77,22 @@ def test_every_async_job_is_inside_the_block_that_removes_it(name):
     (cleanup,) = cleanup_tasks
     assert cleanup["ansible.builtin.include_tasks"] == "remove_async_lens_jobs.yml"
     assert block["always"][-1] is cleanup
+    # Non-vacuous (all([]) is True): for the OpenAI family, exactly the
+    # three guarded set_facts -- collect, build Security, build Review --
+    # sit in always: before the cleanup include, so a wait failure cannot
+    # strand a finished lens's results. This is what actually protects
+    # the timeout fix. Other families keep only the cleanup include.
     always_set_facts = [t for t in block["always"] if "ansible.builtin.set_fact" in t]
-    assert all(t.get("when") == "_openai_lens_jobs.results is defined" for t in always_set_facts)
+    if name == "dispatch_lens_openai.yml":
+        assert [t["name"] for t in always_set_facts] == [
+            "OpenAI: collect both lens results",
+            "OpenAI: build the normalized Security result",
+            "OpenAI: build the normalized Review result",
+        ]
+        assert block["always"].index(always_set_facts[-1]) < block["always"].index(cleanup)
+        assert all(t.get("when") == "_openai_lens_jobs.results is defined" for t in always_set_facts)
+    else:
+        assert not always_set_facts
     assert cleanup["vars"]["async_lens_jobs"] == [f"{{{{ {j} }}}}" for j in jobs]
     assert cleanup["vars"]["async_lens_job_seconds"] == seconds
     # The wait in the cleanup must cover each dispatch's own async limit.

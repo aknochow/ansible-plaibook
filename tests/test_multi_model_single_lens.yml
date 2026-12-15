@@ -172,6 +172,29 @@
           verdict {{ review_verdict }}
         success_msg: "PASSED: 2 non-blocking Security findings merged, verdict FORCED to NEEDS_CHANGES naming the absent review lens."
 
+    - name: Persist the review using the real persist.yml
+      ansible.builtin.include_role:
+        name: review
+        tasks_from: persist
+        public: true
+
+    - name: Read the persisted findings.md
+      ansible.builtin.slurp:
+        src: "{{ review_findings_path }}"
+      register: _findings_md_raw
+
+    - name: Assert the absent-coverage banner explains the forced verdict
+      ansible.builtin.assert:
+        that:
+          - "'**Incomplete lens coverage**' in (_findings_md_raw.content | b64decode)"
+          - "'review' in (_findings_md_raw.content | b64decode | regex_search('Incomplete lens coverage[^\\n]*'))"
+          - "'NOT coverage' in (_findings_md_raw.content | b64decode)"
+          - "'**Failed lens models**' in (_findings_md_raw.content | b64decode)"
+        fail_msg: >-
+          findings.md absent-coverage banner missing or wrong:
+          {{ (_findings_md_raw.content | b64decode | regex_search('Incomplete lens coverage[\s\S]{0,300}')) | default('MISSING') }}
+        success_msg: "PASSED: findings.md names the absent review lens and explains the forced NEEDS_CHANGES."
+
     - name: Clean up the fixture output directory
       ansible.builtin.file:
         path: "{{ fixture_output.path }}"

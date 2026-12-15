@@ -287,7 +287,7 @@
           review_results={{ review_results | length }},
           failures={{ review_lens_model_failures | to_json }},
           calls={{ pipeline_agent_calls | to_json }}
-        success_msg: "PASSED: 3 security results (1 salvaged), 2 review results, 2 visible failures (both/review), 5 agent calls recorded."
+        success_msg: "PASSED: 3 security results (1 salvaged), 2 review results, 5 recorded failures (4 both: c/e/f/g-target-9, 1 review: d), 5 agent calls recorded."
 
     - name: Run the real merge.yml over the accumulated results
       ansible.builtin.include_role:
@@ -367,6 +367,26 @@
           Cross-target accumulation failed: current={{ review_lens_model_failures | to_json }},
           accumulated={{ pipeline_lens_model_failures | default('UNDEFINED') | to_json }}
         success_msg: "PASSED: target #9's failures accumulated run-scoped; #10's are current."
+
+    - name: Read the persisted findings.md and assert the failure banners rendered
+      ansible.builtin.slurp:
+        src: "{{ review_findings_path }}"
+      register: _findings_md_raw
+
+    - name: Assert findings.md names failed models and absent coverage
+      ansible.builtin.set_fact:
+        findings_md: "{{ _findings_md_raw.content | b64decode }}"
+
+    - name: Assert the banner text
+      ansible.builtin.assert:
+        that:
+          - "'**Failed lens models**' in findings_md"
+          - "'stub-model-c-fails — both lenses' in findings_md"
+          - "'stub-model-d-review-fails — review lens' in findings_md"
+          - "'Incomplete lens coverage' not in findings_md"
+        fail_msg: >-
+          findings.md banners wrong: {{ findings_md | regex_search('Failed lens models[\s\S]{0,400}') }}
+        success_msg: "PASSED: findings.md lists every failed model/lens; no absent-coverage banner when both lenses ran."
 
     - name: Clean up the fixture output directory
       ansible.builtin.file:
