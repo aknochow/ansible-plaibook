@@ -140,7 +140,7 @@
           - security_results | length == 2
           - review_results | length == 0
           - review_lens_model_failures | length == 2
-          - review_lens_model_failures | map(attribute='lens') | unique | list == ['review']
+          - review_lens_model_failures | map(attribute='lens') | list | unique | list == ['review']
         fail_msg: >-
           Single-lens survival failed: security={{ security_results | length }},
           review={{ review_results | length }},

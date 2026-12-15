@@ -214,12 +214,12 @@
           - security_results | length == 3
           - review_results | length == 2
           - review_lens_model_failures | length == 2
-          - review_lens_model_failures | map(attribute='target') | unique | list == ['test/multi-model-fixture#9']
+          - review_lens_model_failures | map(attribute='target') | list | unique | list == ['test/multi-model-fixture#9']
           - review_lens_model_failures | selectattr('model', 'equalto', 'stub-model-c-fails') | map(attribute='lens') | list == ['both']
           - review_lens_model_failures | selectattr('model', 'equalto', 'stub-model-d-review-fails') | map(attribute='lens') | list == ['review']
           - pipeline_agent_calls | selectattr('lens', 'equalto', 'security') | list | length == 3
           - pipeline_agent_calls | selectattr('lens', 'equalto', 'review') | list | length == 2
-          - pipeline_agent_calls | map(attribute='model') | unique | list | length == 3
+          - pipeline_agent_calls | map(attribute='model') | list | unique | list | length == 3
         fail_msg: >-
           Multi-model dispatch failed: security_results={{ security_results | length }},
           review_results={{ review_results | length }},
@@ -296,10 +296,10 @@
         that:
           # The per-target list was reset for target #10 and holds its own failures.
           - review_lens_model_failures | length == 2
-          - review_lens_model_failures | map(attribute='target') | unique | list == ['test/multi-model-fixture#10']
+          - review_lens_model_failures | map(attribute='target') | list | unique | list == ['test/multi-model-fixture#10']
           # The run-scoped accumulator holds target #9's failures, target-stamped.
           - pipeline_lens_model_failures | length == 2
-          - pipeline_lens_model_failures | map(attribute='target') | unique | list == ['test/multi-model-fixture#9']
+          - pipeline_lens_model_failures | map(attribute='target') | list | unique | list == ['test/multi-model-fixture#9']
           - pipeline_lens_model_failures | selectattr('model', 'equalto', 'stub-model-c-fails') | map(attribute='lens') | list == ['both']
         fail_msg: >-
           Cross-target accumulation failed: current={{ review_lens_model_failures | to_json }},

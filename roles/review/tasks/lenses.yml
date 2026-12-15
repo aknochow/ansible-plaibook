@@ -153,7 +153,7 @@
       - review_lens_models is not string
       - review_lens_models is not mapping
       - review_lens_models | reject('string') | list | length == 0
-      - review_lens_models | map('trim') | select('equalto', '') | list | length == 0
+      - review_lens_models | map('trim') | list | select('equalto', '') | list | length == 0
     fail_msg: >-
       review_lens_models must be a list of model id strings for
       agent_family=openai (got agent_family='{{ agent_family }}',
@@ -210,7 +210,7 @@
       - review_results | selectattr('structured', 'undefined') | list | length == 0
     fail_msg: >-
       All {{ review_lens_models | length }} configured lens model(s) failed with no
-      lens result at all ({{ review_lens_model_failures | map(attribute='model') | join(', ') }}).
+      lens result at all ({{ review_lens_model_failures | map(attribute='model') | list | join(', ') }}).
       A run with zero lens results cannot be merged or scored.
     success_msg: "At least one lens result with structured output; salvageable partial failures kept."
 
@@ -220,7 +220,7 @@
     msg: >-
       WARNING: {{ review_lens_model_failures | length }} of
       {{ review_lens_models | length }} lens model(s) failed and their findings
-      are ABSENT from this review: {{ review_lens_model_failures | map(attribute='model') | join(', ') }}.
+      are ABSENT from this review: {{ review_lens_model_failures | map(attribute='model') | list | join(', ') }}.
       Details: {{ review_lens_model_failures | to_json }}. Recorded as
       lens_model_failures in summary.json and last_run.json.
 

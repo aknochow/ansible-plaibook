@@ -10,6 +10,7 @@ loop.
 from __future__ import annotations
 
 import importlib.util
+import ipaddress
 import json
 import os
 import re
@@ -193,8 +194,18 @@ def openai_endpoint_allows_credential(base_url: str) -> bool:
     host = parsed.hostname
     if not host:
         return False
-    host = host.lower().rstrip(".")  # terminal FQDN dot, same as the xAI check
-    return host == "localhost" or host == "::1" or host.startswith("127.")
+    # Strip a terminal FQDN dot (same normalization as the xAI check),
+    # then allow only the exact name "localhost" or a real loopback IP.
+    # ipaddress.is_loopback covers all of 127.0.0.0/8 and ::1; anything
+    # that is not a valid IP (e.g. "127.attacker.example") is rejected,
+    # so a hostname merely STARTING with "127." cannot slip through.
+    host = host.lower().rstrip(".")
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def openai_is_xai_endpoint(base_url: str) -> bool:

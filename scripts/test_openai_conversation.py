@@ -469,6 +469,7 @@ class TestOpenaiEndpointAllowsCredential:
             "http://localhost:11434/v1",  # Ollama
             "http://localhost.:8000/v1",
             "http://127.0.0.1:8000/v1",
+            "http://127.255.0.7:8000/v1",  # all of 127.0.0.0/8 is loopback
             "http://[::1]:8080/v1",
             "https://localhost:8000/v1",
         ],
@@ -483,6 +484,8 @@ class TestOpenaiEndpointAllowsCredential:
         [
             "http://api.openai.com/v1",  # cleartext non-loopback: fail closed
             "http://192.168.1.5:8000/v1",  # LAN host is not loopback
+            "http://127.attacker.example/v1",  # 127. prefix is NOT a loopback IP
+            "http://localhost.evil.example/v1",  # localhost suffix is not localhost
             "HTTP://example.com/v1",
             "ftp://api.openai.com",
             "//api.openai.com/v1",  # no scheme
