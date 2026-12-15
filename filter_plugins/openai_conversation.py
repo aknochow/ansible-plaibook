@@ -174,6 +174,23 @@ def openai_tool_calls_with_input(tool_calls: list) -> list:
     return wrapped
 
 
+def openai_endpoint_display(base_url: str) -> str:
+    """The endpoint URL as safe to print: userinfo stripped, rest intact.
+
+    For failure messages: an operator's OPENAI_BASE_URL may embed
+    credentials as userinfo (https://user:pass@host), and echoing the
+    raw URL into a fail_msg would land those in job output and CI logs.
+    """
+    try:
+        parsed = urlsplit(str(base_url or "").strip())
+    except ValueError:
+        return "<unparseable endpoint>"
+    host = parsed.hostname or ""
+    port = f":{parsed.port}" if parsed.port else ""
+    path = parsed.path or ""
+    return f"{parsed.scheme}://{host}{port}{path}" if host else str(base_url or "")
+
+
 def openai_endpoint_allows_credential(base_url: str) -> bool:
     """True when provider credentials may be sent to this endpoint.
 
@@ -489,6 +506,7 @@ class FilterModule:
             "openai_reasoning_tokens": openai_reasoning_tokens,
             "openai_is_xai_endpoint": openai_is_xai_endpoint,
             "openai_endpoint_allows_credential": openai_endpoint_allows_credential,
+            "openai_endpoint_display": openai_endpoint_display,
             "xai_stop_reason": xai_stop_reason,
             "xai_lens_needs_transport_retry": xai_lens_needs_transport_retry,
             "xai_provider_error_message": xai_provider_error_message,

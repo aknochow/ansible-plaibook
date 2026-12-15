@@ -498,3 +498,29 @@ class TestOpenaiEndpointAllowsCredential:
         from openai_conversation import openai_endpoint_allows_credential
 
         assert openai_endpoint_allows_credential(url) is False
+
+
+class TestOpenaiEndpointDisplay:
+    """Failure-message rendering: userinfo must never reach job output."""
+
+    @pytest.mark.parametrize(
+        "url,expected",
+        [
+            ("https://user:secret@api.openai.com/v1", "https://api.openai.com/v1"),
+            ("https://api.x.ai:8443/v1", "https://api.x.ai:8443/v1"),
+            ("http://127.0.0.1:8000/v1", "http://127.0.0.1:8000/v1"),
+            ("http://localhost:11434", "http://localhost:11434"),
+            ("", ""),
+            (None, ""),
+            ("not a url", "not a url"),
+        ],
+    )
+    def test_display_strips_userinfo(self, url, expected):
+        from openai_conversation import openai_endpoint_display
+
+        assert openai_endpoint_display(url) == expected
+
+    def test_display_of_unparseable_input_never_echoes_it_raw(self):
+        from openai_conversation import openai_endpoint_display
+
+        assert openai_endpoint_display("http://[::1") == "<unparseable endpoint>"

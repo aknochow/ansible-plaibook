@@ -44,7 +44,7 @@
     that:
       - _policy_base_url | openai_endpoint_allows_credential
     fail_msg: >-
-      Refusing to send provider credentials to {{ _policy_base_url }}:
+      Refusing to send provider credentials to {{ _policy_base_url | openai_endpoint_display }}:
       multi-model dispatch requires HTTPS for non-loopback endpoints.
       HTTP is only allowed for loopback hosts (a local router such as
       Ollama or vLLM, using the documented dummy OPENAI_API_KEY). Fix
