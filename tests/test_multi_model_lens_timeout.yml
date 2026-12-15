@@ -1,9 +1,18 @@
 ---
-# Fast, no-LLM verification of the timed-out-lens salvage path: when one
-# lens never finishes inside the async budget, the wait task fails (until
-# exhaustion beats failed_when), and dispatch_lens_openai.yml's always
-# section must still collect and build results so the wrapper can
-# salvage the FINISHED sibling lens's findings instead of losing them.
+# Fast, no-LLM verification of the timed-out-lens salvage path: when a
+# lens is killed at the async budget limit, its job reports as
+# finished-with-error, the per-lens dispatch assert fires, and the
+# wrapper must salvage the FINISHED sibling lens's findings instead of
+# losing them.
+#
+# What this fixture does NOT exercise: until-retry exhaustion failing
+# the wait task itself. With the wait's retries derived from the async
+# budget (ceil(async/5) attempts at 5s apart), the async kill always
+# lands before the final poll, so the wait cannot deterministically
+# exhaust for a sleeping job. That branch is guarded structurally
+# instead: scripts/test_async_lens_job_cleanup.py asserts the collect
+# and build set_facts sit in the block's always section, so a wait
+# failure cannot strand a finished sibling either way.
 #
 # Uses the stub module's sleep support; no live provider is ever called.
 # Needs OPENAI_API_KEY set to any value (the wrapper asserts a
@@ -33,8 +42,8 @@
     review_full_diff: "diff --git a/a.py b/a.py\n+x = 1\n"
     review_context: ""
     # Shrink the async budget so the timeout is fast: the stub sleeps
-    # 30s, Ansible kills the job at 12s, and the wait exhausts its
-    # retries (ceil(12/5)=3 attempts, 5s apart) shortly after.
+    # 30s and Ansible kills the job at 12s; the killed job then reports
+    # as finished-with-error and the per-lens assert fires.
     openai_lens_async_seconds: 12
     review_lens_models:
       - stub-model-a
@@ -110,7 +119,7 @@
           Timed-out-lens salvage failed: security={{ security_results | length }},
           review={{ review_results | length }},
           failures={{ review_lens_model_failures | to_json }}
-        success_msg: "PASSED: the timed-out Security lens was recorded as failed and the Review lens's findings were kept."
+        success_msg: "PASSED: the async-killed Security lens was recorded as failed and the Review lens's findings were kept."
 
     - name: Run the real merge.yml over the salvaged results
       ansible.builtin.include_role:

@@ -235,8 +235,10 @@ review_verify_openai_model: "{{ lookup('ansible.builtin.env', 'ANSIBLE_REVIEW_VE
 # Optional: dispatch the two lenses once per model in this list, merge
 # the findings with union semantics, and tag every finding with the
 # model that reported it (the per-finding `model` field). Unset or
-# empty means today's single-model behaviour, exactly -- no extra
-# dispatch, no merge changes, byte-identical output.
+# empty means the single-model dispatch path with unchanged behaviour;
+# the only output difference is additive -- summary.json and
+# last_run.json carry an empty lens_model_failures list, and the
+# per-stage model attribution from the other feature in this PR.
 #
 # agent_family=openai only. Each entry is an OpenAI-compatible model
 # id; per-entry base_url/api_key resolution mirrors

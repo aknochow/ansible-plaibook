@@ -181,6 +181,17 @@
 # review_lens_model_failures and the loop continues with the rest --
 # silently proceeding with fewer models than asked for is exactly the
 # defect class this pipeline reviews for.
+# Validate EVERY entry's endpoint and credential BEFORE any paid call:
+# without this, [gpt-6-luna, grok-4.7] with no xAI key would dispatch
+# and bill luna first, then die on grok's turn and throw luna's results
+# away -- a configuration error masquerading as a partial failure.
+- name: Validate every lens model's endpoint and credential before any dispatch
+  when: review_multi_model_dispatch | bool
+  ansible.builtin.include_tasks: dispatch_lens_openai_multi_policy.yml
+  loop: "{{ review_lens_models }}"
+  loop_control:
+    loop_var: _multi_model_item
+
 - name: Dispatch both lenses once per configured lens model
   when: review_multi_model_dispatch | bool
   ansible.builtin.include_tasks: dispatch_lens_openai_multi.yml

@@ -14,6 +14,7 @@ import ipaddress
 import json
 import os
 import re
+import socket
 from pathlib import Path
 from urllib.parse import urlparse, urlsplit
 
@@ -230,6 +231,27 @@ def openai_is_loopback_endpoint(base_url: str) -> bool:
     return _hostname_is_loopback(parsed.hostname or "")
 
 
+def _is_noncanonical_ipv4(host: str) -> bool:
+    """A numeric IPv4 form the OS resolves but ipaddress rejects (127.1, 0x7f.1, 2130706433).
+
+    socket.inet_aton accepts the short/hex/octal forms an OS resolver
+    also accepts; ipaddress only accepts the canonical dotted-quad. A
+    form in that gap (e.g. 127.1, which resolves to 127.0.0.1) would
+    otherwise slip past the loopback policy and send a real provider
+    key to a local service. Such hosts fail the endpoint policy closed:
+    write the canonical form instead.
+    """
+    try:
+        socket.inet_aton(host)
+    except OSError:
+        return False
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return True
+    return False
+
+
 def openai_endpoint_allows_credential(base_url: str) -> bool:
     """True when provider credentials may be sent to this endpoint.
 
@@ -238,11 +260,17 @@ def openai_endpoint_allows_credential(base_url: str) -> bool:
     which receives an automatic non-secret local key -- see
     ANSIBLE_OPENAI_LOCAL_API_KEY in dispatch_lens_openai_multi.yml). A
     cleartext non-loopback endpoint fails closed -- the wrapper asserts
-    this before dispatch rather than silently sending the key.
+    this before dispatch rather than silently sending the key. So does
+    a NONCANONICAL numeric IPv4 host (127.1, 0x7f.1, 2130706433): the
+    OS resolves them -- to loopback, typically -- so they must never
+    receive a real key under either branch; write the canonical form.
     """
     try:
         parsed = urlsplit(str(base_url or "").strip())
     except ValueError:
+        return False
+    host = parsed.hostname or ""
+    if _is_noncanonical_ipv4(host):
         return False
     if parsed.scheme.lower() == "https":
         return True
