@@ -86,7 +86,7 @@
         'cost_usd': (pipeline_call_costs | default([]) | map('float') | sum) | round(4),
         'total_input_tokens': pipeline_total_input_tokens | default(0) | int,
         'total_output_tokens': pipeline_total_output_tokens | default(0) | int,
-        'review_agent_family': _last_run_agent_family,
+        'agent_family': _last_run_agent_family,
         'collection': _last_run_agent_family | review_collection_ref(playbook_dir ~ '/collections-requirements.yml'),
         'effort': review_run_effort | default(''),
         'models': pipeline_agent_calls | default([]) | map(attribute='model') | list | select | list | unique | list,
@@ -160,7 +160,7 @@
 # and keeps one JSON object per line so a scorer can read it
 # without a second translation.
 #
-# Deliberately records provider/model/review_agent_family alongside the numbers:
+# Deliberately records provider/model/agent_family alongside the numbers:
 # a cost figure without the model that produced it cannot be compared
 # against anything, and this pipeline now dispatches to several.
 # review.yml includes this file BY PATH (review.yml:313 ->
@@ -223,7 +223,7 @@
         },
         'commit': review_short_sha | default(''),
         'branch': review_branch | default(''),
-        'review_agent_family': _last_run_agent_family,
+        'agent_family': _last_run_agent_family,
         'collection': _last_run_agent_family | review_collection_ref(playbook_dir ~ '/collections-requirements.yml'),
         'effort': review_run_effort | default(''),
         'models': pipeline_agent_calls | default([]) | map(attribute='model') | list | select | list | unique | list,
