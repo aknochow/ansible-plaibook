@@ -28,7 +28,7 @@
         cwd: "{{ review_claude_cli_cwd }}"
       environment:
         # An API key in the environment silently overrides subscription auth,
-        # which defeats the point of agent_family=claude_cli entirely.
+        # which defeats the point of review_agent_family=claude_cli entirely.
         ANTHROPIC_API_KEY: ""
         # Keep the login's claude.ai connectors (Drive, Docs, ...) out of
         # the session: a prompt injection in the diff must not reach them.

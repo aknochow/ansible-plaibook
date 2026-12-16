@@ -52,7 +52,7 @@
         except ProviderSdkError as exc:
             print(exc, file=sys.stderr)
             sys.exit(1)
-      - "{{ agent_family | default('') }}"
+      - "{{ review_agent_family | default('') }}"
   register: _ensure_provider_sdk
   changed_when: "'Installing' in (_ensure_provider_sdk.stderr | default('')) and 'provider SDK' in (_ensure_provider_sdk.stderr | default(''))"
 

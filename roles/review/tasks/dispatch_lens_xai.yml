@@ -1,5 +1,5 @@
 ---
-# xAI lens dispatch (agent_family: xai).
+# xAI lens dispatch (review_agent_family: xai).
 #
 # Calls aknochow.xai.chat, which uses xai-sdk chat.stream. This is not the
 # OpenAI-compatible Chat Completions path. The result is normalized here to
@@ -223,9 +223,9 @@
   when: (_xai_security_failure | length > 0) or (_xai_review_failure | length > 0)
   ansible.builtin.fail:
     msg: >-
-      {{ ('Security lens (' ~ review_xai_model ~ ', agent_family=xai) failed: ' ~ _xai_security_failure ~ '. ')
+      {{ ('Security lens (' ~ review_xai_model ~ ', review_agent_family=xai) failed: ' ~ _xai_security_failure ~ '. ')
          if (_xai_security_failure | length > 0) else '' }}{{
-         ('Review lens (' ~ review_xai_model ~ ', agent_family=xai) failed: ' ~ _xai_review_failure ~ '. ')
+         ('Review lens (' ~ review_xai_model ~ ', review_agent_family=xai) failed: ' ~ _xai_review_failure ~ '. ')
          if (_xai_review_failure | length > 0) else '' }}No verdict was produced, because
       a review needs both lenses. Usage from every attempt is in the run summary.
 

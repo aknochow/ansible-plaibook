@@ -44,7 +44,7 @@
     # dispatch_lens_gemini.yml sets directly (no retry loop needed
     # there) -- added here too so every downstream consumer
     # (lenses.yml's pipeline_agent_calls entries, debug output,
-    # pipeline_stats.yml) reads one shape regardless of agent_family.
+    # pipeline_stats.yml) reads one shape regardless of review_agent_family.
     # Cache tokens renamed from Claude's own cache_creation_input_tokens/
     # cache_read_input_tokens to the provider-agnostic cache_write_tokens/
     # cache_read_tokens -- see compute_pipeline_cost.py's updated
