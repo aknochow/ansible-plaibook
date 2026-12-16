@@ -209,9 +209,16 @@ def _hostname_is_loopback(host: str) -> bool:
     if host == "localhost":
         return True
     try:
-        return ipaddress.ip_address(host).is_loopback
+        addr = ipaddress.ip_address(host)
     except ValueError:
         return False
+    # IPv4-mapped IPv6 (::ffff:127.0.0.1) is loopback only under IPv4
+    # semantics -- IPv6Address.is_loopback is true for ::1 alone, so an
+    # unmapped check would hand the REAL provider key to a local
+    # service reachable through its mapped form.
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped
+    return addr.is_loopback
 
 
 def openai_is_loopback_endpoint(base_url: str) -> bool:
@@ -276,25 +283,26 @@ def openai_endpoint_allows_credential(base_url: str) -> bool:
         return True
     if parsed.scheme.lower() != "http":
         return False
-    host = parsed.hostname
     if not host:
         return False
     return _hostname_is_loopback(host)
 
 
 # The lens-result validity check mirrors compute_review_scores.py's
-# required per-finding keys (severity AND lens, plus dedupe's file/line/
-# evidence) and the response_format schema's severity enum:
-# severity_points (merge time), the _finding_item schema, and this set
-# must stay in sync deliberately -- a finding outside the contract
-# would otherwise pass dispatch and fail the whole target's merge
-# instead of recording one failed model.
+# required per-finding keys and value enums: severity_points (merge
+# time), the _finding_item schema, and these two sets must stay in sync
+# deliberately -- a finding outside the contract would otherwise pass
+# dispatch and either fail the whole target's merge or silently score
+# its lens 100 from zero matching findings.
 _LENS_SEVERITIES = frozenset(("Critical", "Major", "Minor", "Nit"))
+# The lens names compute_review_scores.LENSES (and the schema enum)
+# score against; an unknown lens matches none of them.
+_LENS_FINDING_LENSES = frozenset(("Functionality", "Security", "Quality"))
 _LENS_REQUIRED_FINDING_KEYS = frozenset(("file", "line", "severity", "evidence", "lens"))
 
 
 def _findings_list_valid(findings: object) -> bool:
-    """Every entry is a dict with merge's required keys and a known severity."""
+    """Every entry is a dict with merge's required keys and known severity and lens values."""
     if not isinstance(findings, list):
         return False
     for finding in findings:
@@ -308,6 +316,12 @@ def _findings_list_valid(findings: object) -> bool:
         # would abort the rescue/salvage path instead of recording this
         # one model as failed.
         if not isinstance(severity, str) or severity not in _LENS_SEVERITIES:
+            return False
+        # Same reasoning for lens: an unknown or unhashable lens value
+        # matches none of the per-lens score computations, silently
+        # reading as a clean 100 instead of this model's failure.
+        lens = finding["lens"]
+        if not isinstance(lens, str) or lens not in _LENS_FINDING_LENSES:
             return False
     return True
 

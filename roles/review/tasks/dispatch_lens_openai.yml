@@ -195,7 +195,9 @@
       - _openai_security_raw | openai_lens_result_valid
     fail_msg: >-
       Security lens ({{ review_openai_model }}, agent_family=openai) produced no
-      .structured output despite response_format being set
+      valid structured findings: structured output missing or null, findings not
+      a list (or JSON-encoded list), or an entry missing its file/line/severity/
+      evidence/lens keys or carrying an unknown severity
       (finish_reason={{ _openai_security_raw.finish_reason | default('unknown') }},
       error={{ (_openai_security_raw.msg | default('')) | xai_provider_error_message }}).
 
@@ -206,7 +208,9 @@
       - _openai_review_raw | openai_lens_result_valid
     fail_msg: >-
       Review lens ({{ review_openai_model }}, agent_family=openai) produced no
-      .structured output despite response_format being set
+      valid structured findings: structured output missing or null, findings not
+      a list (or JSON-encoded list), or an entry missing its file/line/severity/
+      evidence/lens keys or carrying an unknown severity
       (finish_reason={{ _openai_review_raw.finish_reason | default('unknown') }},
       error={{ (_openai_review_raw.msg | default('')) | xai_provider_error_message }}).
 

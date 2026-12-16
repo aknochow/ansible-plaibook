@@ -547,6 +547,11 @@ class TestOpenaiIsLoopbackEndpoint:
             "https://127.1.2.3:9000/v1",  # all of 127.0.0.0/8
             "http://[::1]:8080/v1",
             "http://localhost.:8000/v1",
+            # IPv4-mapped IPv6: loopback under IPv4 semantics, so it
+            # must get the non-secret local key, not the real one.
+            "http://[::ffff:127.0.0.1]:8000/v1",
+            "https://[::ffff:127.0.0.1]:8000/v1",
+            "http://[::ffff:127.1.2.3]:9000/v1",
         ],
     )
     def test_loopback_endpoints(self, url):
@@ -563,6 +568,7 @@ class TestOpenaiIsLoopbackEndpoint:
             "http://127.attacker.example/v1",
             "http://localhost.evil.example/v1",
             "ftp://localhost/x",
+            "http://[::ffff:192.168.1.5]:8000/v1",  # mapped LAN host
             "",
             None,
         ],
@@ -650,6 +656,26 @@ class TestOpenaiLensResultValid:
                 }
             },
             {"structured": {"findings": '[42]'}},  # bad entry via JSON string
+            # Unknown or unhashable lens values: they match none of the
+            # per-lens score computations and would silently read as a
+            # clean 100 -- reject at dispatch so the model is recorded.
+            {  # wrong-case lens name
+                "structured": {
+                    "findings": [{"file": "a", "line": 1, "severity": "Minor", "evidence": "x", "lens": "security"}]
+                }
+            },
+            {
+                "structured": {
+                    "findings": [{"file": "a", "line": 1, "severity": "Minor", "evidence": "x", "lens": ["Security"]}]
+                }
+            },
+            {
+                "structured": {
+                    "findings": [
+                        {"file": "a", "line": 1, "severity": "Minor", "evidence": "x", "lens": {"lens": "Security"}}
+                    ]
+                }
+            },
             # Unhashable severities must be REJECTED, not raise: an
             # exception in the validator would abort the rescue path.
             {"structured": {"findings": [{"file": "a", "line": 1, "severity": ["Critical"], "evidence": "x"}]}},

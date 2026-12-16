@@ -184,7 +184,7 @@
 # re-checks every Critical/Major exactly as it does today. Do not
 # "simplify" this into a vote -- a finding reported by a minority of
 # models is the exact signal this feature exists to surface.
-- name: Deduplicate findings (exact file:line, then file + collapsed evidence text)
+- name: Deduplicate findings (title key under multi-model dispatch; file:line then evidence otherwise)
   dedupe_findings:
     findings: "{{ combined_findings }}"
     severity_points: "{{ severity_points }}"
