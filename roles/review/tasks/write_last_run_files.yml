@@ -50,6 +50,16 @@
       label to stage_models.py's stage map if it belongs to a stage.
 
 # Compute content once so fixed and run-scoped copies stay byte-identical.
+# NOTE: no '#' comments inside the {{ }} below -- Jinja rejects them
+# ("unexpected char '#'") and the whole run dies here (a comment in this
+# expression shipped in the #333 merge and broke every review run from a
+# main checkout; released plaibook installs were unaffected). The
+# regression guard is scripts/test_no_hash_in_jinja_expressions.py.
+# lens_model_failures is the whole-run aggregate: failures from every
+# target, not just the last one (lenses.yml resets the per-target list
+# each target; pipeline_lens_model_failures accumulates across them);
+# each entry carries its target, and per-target lists live in the
+# targets[] entries and each target's summary.json.
 - name: Render the last-run summary content
   ansible.builtin.set_fact:
     last_run_summary_content: >-
@@ -91,11 +101,6 @@
         'guardian_forced_needs_changes': guardian_forced_needs_changes | default(false) | bool,
         'guardian_blocking_rule_ids': guardian_blocking_findings | default([]) | map(attribute='rule_id') | list | unique | list,
         'exploration_incomplete': review_exploration_incomplete | default(false) | bool,
-        # Whole-run aggregate: failures from every target, not just the
-        # last one (lenses.yml resets the per-target list each target;
-        # pipeline_lens_model_failures accumulates across them). Each
-        # entry carries its target. Per-target lists live in the
-        # targets[] entries below and in each target's summary.json.
         'lens_model_failures': (pipeline_lens_model_failures | default([])) + (review_lens_model_failures | default([])),
         'explore_tool_calls': pipeline_explore_tool_calls | default(0) | int,
         'verify_tool_calls': pipeline_verify_tool_calls | default(0) | int,
