@@ -24,15 +24,19 @@
 # the pre-multi-model shape); the multi-model dispatch
 # (review_lens_models) accumulates one entry per model. Normalizing
 # here lets the coercion loop below treat both modes the same way.
-# security_results/review_results are undefined unless lenses.yml set
-# them this iteration (they are reset per target there), so the
-# fallback reads the single-dispatch facts the way merge.yml always
-# has -- including for standalone merge.yml callers (the offline
-# fixtures) that only define security_result/review_result.
+# security_results/review_results are defined only when lenses.yml ran
+# the multi-model loop this iteration (it resets them per target), so
+# under multi-model dispatch they are always present; a standalone
+# merge.yml caller that sets review_lens_models WITHOUT the lists gets
+# empty lists (default([])) -- which the absent-lens handling treats as
+# incomplete coverage -- instead of an undefined-variable error. The
+# single-dispatch fallback reads security_result/review_result the way
+# merge.yml always has, including for standalone callers (the offline
+# fixtures) that only define those.
 - name: Normalize the lens results into lists
   ansible.builtin.set_fact:
-    _security_lens_results: "{{ security_results if (review_multi_model_dispatch | bool) else [security_result] }}"
-    _review_lens_results: "{{ review_results if (review_multi_model_dispatch | bool) else [review_result] }}"
+    _security_lens_results: "{{ (security_results | default([])) if (review_multi_model_dispatch | bool) else [security_result] }}"
+    _review_lens_results: "{{ (review_results | default([])) if (review_multi_model_dispatch | bool) else [review_result] }}"
 
 # Which dispatch lenses produced no result for ANY model (multi-model
 # only; single-model dispatch fails the run instead of reaching here

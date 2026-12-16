@@ -124,6 +124,14 @@
       # a partially-failed model.
       failed_when: false
   always:
+
+    - name: "OpenAI: remove the lens job files"
+      ansible.builtin.include_tasks: remove_async_lens_jobs.yml
+      vars:
+        async_lens_jobs:
+          - "{{ _openai_security_job }}"
+          - "{{ _openai_review_job }}"
+        async_lens_job_seconds: "{{ openai_lens_async_seconds }}"
     # Collect and build the normalized results HERE, not after the
     # block: until-retry exhaustion fails the wait task even with
     # failed_when: false, and without these in always a timed-out lens
@@ -169,13 +177,6 @@
             thinking_tokens: "{{ (_openai_review_raw.response | default({})) | openai_reasoning_tokens }}"
             total_tokens: "{{ _openai_review_raw.usage.total_tokens | default(0) | int }}"
 
-    - name: "OpenAI: remove the lens job files"
-      ansible.builtin.include_tasks: remove_async_lens_jobs.yml
-      vars:
-        async_lens_jobs:
-          - "{{ _openai_security_job }}"
-          - "{{ _openai_review_job }}"
-        async_lens_job_seconds: "{{ openai_lens_async_seconds }}"
 
 # The normalized results are built BEFORE the per-lens asserts on
 # purpose: the multi-model wrapper (dispatch_lens_openai_multi.yml)

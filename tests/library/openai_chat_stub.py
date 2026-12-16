@@ -13,8 +13,8 @@ dispatch with different findings. A value is one response, or a list of
 responses used in order. A response with failed=true is a fail_json. A
 response with sleep=<seconds> sleeps first, simulating a lens that never
 finishes within the async budget (Ansible's async limit kills it).
-Each call appends "<key> <model>" to <file>.calls; the lenses run in
-parallel, so an append is atomic (a single short write).
+Each call appends its key (which already embeds the model) to <file>.calls; the
+lenses run in parallel, so an append is atomic (a single short write).
 """
 
 from __future__ import annotations

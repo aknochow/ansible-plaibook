@@ -552,6 +552,10 @@ class TestOpenaiIsLoopbackEndpoint:
             "http://[::ffff:127.0.0.1]:8000/v1",
             "https://[::ffff:127.0.0.1]:8000/v1",
             "http://[::ffff:127.1.2.3]:9000/v1",
+            # Unspecified addresses reach the local host on Linux/macOS.
+            "http://0.0.0.0:8000/v1",
+            "https://0.0.0.0:8000/v1",
+            "https://[::]:8000/v1",
         ],
     )
     def test_loopback_endpoints(self, url):

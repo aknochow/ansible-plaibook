@@ -204,7 +204,14 @@ def openai_endpoint_display(base_url: str) -> str:
 
 
 def _hostname_is_loopback(host: str) -> bool:
-    """Exactly 'localhost' or a real loopback IP; a 127.-looking name is not."""
+    """Local-host policy: 'localhost', a real loopback IP, or an unspecified address.
+
+    Unspecified (0.0.0.0, ::) is not technically loopback, but
+    connecting to either reaches the local host on Linux and macOS, so
+    the never-send-a-real-key-to-a-local-service policy applies to them
+    too. Everything else -- including a 127.-looking name that is not a
+    valid IP -- is not local.
+    """
     host = (host or "").lower().rstrip(".")
     if host == "localhost":
         return True
@@ -218,7 +225,7 @@ def _hostname_is_loopback(host: str) -> bool:
     # service reachable through its mapped form.
     if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
         addr = addr.ipv4_mapped
-    return addr.is_loopback
+    return addr.is_loopback or addr.is_unspecified
 
 
 def openai_is_loopback_endpoint(base_url: str) -> bool:
