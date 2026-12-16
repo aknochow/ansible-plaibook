@@ -130,6 +130,115 @@
     dump_prompt_name: "review_lens"
     dump_prompt_content: "{{ review_system_prompt }}"
 
+# MULTI-MODEL LENS DISPATCH (review_lens_models): dispatch both lenses
+# once per configured model, accumulate per-model results, and keep
+# going when one model fails (recorded, not silent). Unset/empty list
+# skips all of it -- the single-dispatch path below is byte-identical
+# to the pre-multi-model behavior.
+- name: Fail loudly if multi-model lenses are requested for a family that does not support them
+  when: review_multi_model_dispatch | bool
+  ansible.builtin.assert:
+    that:
+      - agent_family == 'openai'
+      # A scalar string would loop over its characters, and a mapping
+      # over its KEYS -- either way dispatching nonsense as model ids
+      # against the live provider. reject('string') below only works on
+      # a real list, so the scalar/mapping exclusions must come first.
+      # Blank entries are rejected, and so are padded entries: the
+      # dispatch must never receive an id the operator did not write
+      # verbatim (" gpt-6-luna " fails at the provider and eats
+      # coverage -- fix the list instead). Per-entry endpoint mappings
+      # ({model, base_url, ...}) are a planned follow-up and will
+      # change this check deliberately.
+      - review_lens_models is sequence
+      - review_lens_models is not string
+      - review_lens_models is not mapping
+      - review_lens_models | reject('string') | list | length == 0
+      - review_lens_models | map('trim') | list | select('equalto', '') | list | length == 0
+      - (review_lens_models | map('trim') | list) == (review_lens_models | list)
+    fail_msg: >-
+      review_lens_models must be a list of model id strings for
+      agent_family=openai (got agent_family='{{ agent_family }}',
+      review_lens_models={{ review_lens_models | to_json }}). Unset
+      review_lens_models to use the family's single-model dispatch.
+    success_msg: "Multi-model lens dispatch is supported for this family."
+
+- name: Reset per-target multi-model accumulators
+  when: review_multi_model_dispatch | bool
+  ansible.builtin.set_fact:
+    # Run-scoped accumulator for last_run.json (the whole-run summary
+    # serializes this plus the current target's list, so failures from
+    # earlier targets are never silently lost). Each failure record
+    # already carries its target; see dispatch_lens_openai_multi.yml.
+    pipeline_lens_model_failures: "{{ (pipeline_lens_model_failures | default([])) + (review_lens_model_failures | default([])) }}"
+    security_results: []
+    review_results: []
+    review_lens_model_failures: []
+
+# Sequential per model, parallel within a model (the two lenses of one
+# model still dispatch concurrently inside dispatch_lens_openai.yml).
+# A model that errors is rescued: its failure is recorded in
+# review_lens_model_failures and the loop continues with the rest --
+# silently proceeding with fewer models than asked for is exactly the
+# defect class this pipeline reviews for.
+# Validate EVERY entry's endpoint and credential BEFORE any paid call:
+# without this, [gpt-6-luna, grok-4.7] with no xAI key would dispatch
+# and bill luna first, then die on grok's turn and throw luna's results
+# away -- a configuration error masquerading as a partial failure.
+- name: Validate every lens model's endpoint and credential before any dispatch
+  when: review_multi_model_dispatch | bool
+  ansible.builtin.include_tasks: dispatch_lens_openai_multi_policy.yml
+  loop: "{{ review_lens_models }}"
+  loop_control:
+    loop_var: _multi_model_item
+
+- name: Dispatch both lenses once per configured lens model
+  when: review_multi_model_dispatch | bool
+  ansible.builtin.include_tasks: dispatch_lens_openai_multi.yml
+  loop: "{{ review_lens_models }}"
+  loop_control:
+    loop_var: _multi_model_item
+
+- name: Fail loudly if no lens produced valid structured output at all
+  when: review_multi_model_dispatch | bool
+  ansible.builtin.assert:
+    that:
+      # At least ONE lens result in total, not one per lens kind: if
+      # every model's Review lens failed but Security findings were
+      # salvaged, the review is still worth keeping (partial-failure
+      # behavior -- the absences are already visible in
+      # lens_model_failures). Only a run with zero lens results cannot
+      # be merged or scored.
+      - (security_results | length) + (review_results | length) > 0
+      # Mirrors dispatch_lens_openai.yml's own per-lens assert (.structured
+      # is a real mapping), which single-model mode enforces via the
+      # security_lens_valid/review_lens_valid asserts the multi-model
+      # path skips: the accumulated list must not carry a lens that
+      # "succeeded" at the task level with null or non-mapping structured
+      # output. Such a result cannot reach here (the dispatch assert
+      # fails the model's include, and the wrapper only accumulates
+      # results whose raw structured output is a mapping), so this
+      # failing means that contract regressed.
+      - security_results | rejectattr('structured', 'mapping') | list | length == 0
+      - review_results | rejectattr('structured', 'mapping') | list | length == 0
+    fail_msg: >-
+      All {{ review_lens_models | length }} configured lens model(s) failed with no
+      lens result at all ({{ review_lens_model_failures | map(attribute='model') | list | join(', ') }}).
+      A run with zero lens results cannot be merged or scored.
+    success_msg: "At least one lens result with structured output; salvageable partial failures kept."
+
+- name: Make lens model failures visible in the job output
+  when: review_multi_model_dispatch | bool and review_lens_model_failures | length > 0
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: {{ review_lens_model_failures | length }} of
+      {{ review_lens_models | length }} lens model(s) failed; findings from their
+      failed lens(es) are ABSENT from this review, and any salvaged lens's
+      findings are kept:
+      {% for f in review_lens_model_failures %}{{ f.model }} ({{ 'both lenses' if f.lens == 'both' else f.lens ~ ' lens' }}){{ ', ' if not loop.last }}{% endfor %}.
+      Details: {{ review_lens_model_failures | to_json }}. Recorded as
+      lens_model_failures in summary.json and last_run.json.
+
 # Dispatch both lenses via the provider-native module for agent_family
 # (claude | claude_cli | gemini | openai | xai | qwen; qwen not implemented yet).
 # There is no allowlist here. include_tasks loads dispatch_lens_<family>.yml.
@@ -141,6 +250,7 @@
 # SAME normalized shape: .structured.{findings,scores}, .resolved_model,
 # .usage_normalized.
 - name: "Dispatch lenses via provider-native module (agent_family={{ agent_family }})"
+  when: not (review_multi_model_dispatch | bool)
   ansible.builtin.include_tasks: "dispatch_lens_{{ agent_family }}.yml"
 
 # Claude retries malformed forced-tool JSON here (validate_lens_dispatch
@@ -208,6 +318,7 @@
   when: agent_family == 'claude' and not review_lens_valid
 
 - name: Fail loudly if the Security lens never produced valid structured output
+  when: not (review_multi_model_dispatch | bool)
   ansible.builtin.assert:
     that:
       - security_lens_valid
@@ -218,6 +329,7 @@
       reliability.
 
 - name: Fail loudly if the Review lens never produced valid structured output
+  when: not (review_multi_model_dispatch | bool)
   ansible.builtin.assert:
     that:
       - review_lens_valid
@@ -230,31 +342,44 @@
 # Surface resolved model (otherwise only in merged findings.md).
 # resolved_model is each dispatch_lens_*.yml's normalized echo of the
 # actually-served model; may differ from the requested alias.
+#
+# Single-dispatch display only: under review_multi_model_dispatch these
+# read the single-model result facts, which the last loop iteration
+# leaves as {} when that model failed early -- the debug would crash
+# the whole target after other models' findings were kept. The
+# multi-model loop prints its own per-model request configs and
+# failure/salvage warnings instead.
 - name: Show which provider/model served the Security agent
+  when: not (review_multi_model_dispatch | bool)
   ansible.builtin.debug:
     msg: >-
       agent_family={{ agent_family }}
       resolved_model={{ security_result.resolved_model }}
 
 - name: Show the Security agent's raw findings
+  when: not (review_multi_model_dispatch | bool)
   ansible.builtin.debug:
     msg: "{{ (security_result.structured | to_nice_json(indent=2)).split('\n') }}"
 
 - name: Show the Security agent's normalized token usage
+  when: not (review_multi_model_dispatch | bool)
   ansible.builtin.debug:
     var: security_result.usage_normalized
 
 - name: Show which provider/model served the Review agent
+  when: not (review_multi_model_dispatch | bool)
   ansible.builtin.debug:
     msg: >-
       agent_family={{ agent_family }}
       resolved_model={{ review_result.resolved_model }}
 
 - name: Show the Review agent's raw findings
+  when: not (review_multi_model_dispatch | bool)
   ansible.builtin.debug:
     msg: "{{ (review_result.structured | to_nice_json(indent=2)).split('\n') }}"
 
 - name: Show the Review agent's normalized token usage
+  when: not (review_multi_model_dispatch | bool)
   ansible.builtin.debug:
     var: review_result.usage_normalized
 
@@ -267,7 +392,7 @@
 # failed lens ends the play; adding the successful last call again here
 # would double-count.
 - name: Record this iteration's agent calls for the pipeline-wide stats summary
-  when: agent_family != 'xai'
+  when: agent_family != 'xai' and not (review_multi_model_dispatch | bool)
   ansible.builtin.set_fact:
     pipeline_agent_calls: >-
       {{ pipeline_agent_calls + [

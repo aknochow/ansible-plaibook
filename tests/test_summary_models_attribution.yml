@@ -54,6 +54,9 @@
       - { target: "test/models-attribution-fixture#7", lens: "security", model: "model-lens-a", usage: {} }
       - { target: "test/models-attribution-fixture#7", lens: "review", model: "model-lens-a", usage: {} }
       - { target: "test/models-attribution-fixture#7", lens: "verify", model: "model-verify-b", usage: {} }
+      # A dispatch label outside stage_models.py's map: its model must
+      # stay out of the stage lists AND be reported (persist.yml warns).
+      - { target: "test/models-attribution-fixture#7", lens: "brand-new-stage", model: "model-x", usage: {} }
     # Results in the normalized shape dispatch_lens_*.yml leaves behind.
     security_result:
       structured:
@@ -114,6 +117,24 @@
           merge.yml did not stamp the per-finding model field: got
           {{ deduped_findings | map(attribute='model') | list }}
         success_msg: "PASSED: both findings carry model=model-lens-a from their lens's resolved_model."
+
+    - name: Assert unmapped dispatch labels are reported, not silently dropped
+      stage_models:
+        pipeline_agent_calls: "{{ pipeline_agent_calls }}"
+        target: "test/models-attribution-fixture#7"
+      register: _unmapped_check
+
+    - name: Assert the unmapped label is reported and absent from stage lists
+      ansible.builtin.assert:
+        that:
+          - _unmapped_check.unmapped_labels == ['brand-new-stage(model-x)']
+          - _unmapped_check.models_by_stage.lens == ['model-lens-a']
+          - _unmapped_check.models_by_stage.verify == ['model-verify-b']
+          - "'model-x' not in (_unmapped_check.models_by_stage.lens + _unmapped_check.models_by_stage.verify + _unmapped_check.models_by_stage.explore)"
+        fail_msg: >-
+          unmapped dispatch label handling failed: stages={{ _unmapped_check.models_by_stage }},
+          unmapped={{ _unmapped_check.unmapped_labels }}
+        success_msg: "PASSED: unmapped label reported once, kept out of the stage lists."
 
     - name: Persist the review using the real persist.yml
       ansible.builtin.include_role:

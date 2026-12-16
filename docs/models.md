@@ -62,6 +62,56 @@ Higher effort costs more and takes longer. It does not reliably find
 more: the same diff can produce different findings at different levels,
 so run it twice before you decide one level is better.
 
+### Multi-model lenses (`review_lens_models`)
+
+Set `review_lens_models` to a list of model ids to dispatch both lenses
+once per model and merge the findings:
+
+```yaml
+# ~/.config/ansible-plaibook/vars.yml
+agent_family: openai
+review_lens_models:
+  - grok-4.7
+  - gpt-6-luna
+```
+
+A list may mix xAI grok models and hosted OpenAI models; each entry
+resolves its own base URL and API key the way `review_openai_model`
+does — the key is chosen from the resolved endpoint's host, so an xAI
+credential is only ever sent to `api.x.ai`. Unset or empty means the
+single-model behavior, exactly.
+
+One limit: there is no per-entry endpoint. Each entry's base URL is
+its provider default (api.x.ai for grok models, api.openai.com for
+everything else) or, when `OPENAI_BASE_URL` (or
+`ANSIBLE_OPENAI_BASE_URL`) is set, that one URL for every entry. That
+covers a single server or router serving every model (LiteLLM, Ollama,
+vLLM); it does not cover different servers per model. Supporting
+per-entry endpoints (for example `{model: ..., base_url: ...,
+api_key_env: ...}`) is a planned follow-up.
+
+A loopback endpoint (localhost, 127.x, ::1) never receives a real
+provider credential: the dispatch sends a non-secret local key
+automatically, so a local router that logs requests cannot capture
+your OpenAI key. Set `ANSIBLE_OPENAI_LOCAL_API_KEY` if your local
+server needs a real key of its own.
+
+Merging is **union + verify**: every finding survives dedup (keyed on
+file, line, and normalised description), and the verify stage re-checks
+Critical and Major findings as usual. This is deliberately not a
+consensus vote: on the measurement that motivated this feature, four
+models reviewed the same CI pipeline and the central finding was
+reported by exactly one of them, while another certified the affected
+control as clean. A majority gate would have discarded the true finding
+3-to-1. Each finding carries the `model` that reported it, and
+`summary.json` lists the lens models that ran.
+
+If one model errors, the review continues with the rest and records the
+failure in `lens_model_failures` in `summary.json` and `last_run.json`
+(and the CLI prints it). A run that lost a model is never presented as
+full coverage. Only the lenses are multiplied — explore and verify keep
+their own single models.
+
 ```yaml
 # ~/.config/ansible-plaibook/vars.yml
 agent_family: openai

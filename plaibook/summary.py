@@ -89,6 +89,7 @@ def enrich_last_run(last_run: dict[str, Any], *, last_run_file: Path) -> dict[st
                 "date",
                 "guardian_scan",
                 "exploration_incomplete",
+                "lens_model_failures",
             ):
                 if key in summary and key not in entry:
                     entry[key] = summary[key]
@@ -98,6 +99,7 @@ def enrich_last_run(last_run: dict[str, Any], *, last_run_file: Path) -> dict[st
                     "findings",
                     "guardian_scan",
                     "exploration_incomplete",
+                    "lens_model_failures",
                 ):
                     entry[key] = summary[key]
             if "score" not in entry and "score_overall" in summary:
@@ -154,6 +156,22 @@ def format_pretty(document: dict[str, Any], *, full: bool = False) -> str:
         lines.append(header)
         if document.get("exploration_incomplete") or target.get("exploration_incomplete"):
             lines.append("  exploration incomplete (a search did not finish; that is not 'no matches')")
+
+        # The per-target value wins even when it is an EMPTY list: a
+        # target with no failures must not inherit the document-level
+        # list, which in a multi-target run carries OTHER targets'
+        # failures. Fall back only when the target entry lacks the field.
+        failures = target.get("lens_model_failures")
+        if failures is None:
+            failures = document.get("lens_model_failures")
+        if isinstance(failures, list) and failures:
+            # Partial multi-model dispatch: the run must never look like
+            # full coverage when a model errored and its findings are absent.
+            # Name the failed lens per model -- a salvaged sibling lens's
+            # findings ARE in the report, so "all findings absent" would
+            # be wrong for partial failures.
+            names = ", ".join(_lens_failure_label(item) for item in failures)
+            lines.append(f"  lens model failures ({names}): findings from the failed lens(es) are absent")
 
         guardian_line = _guardian_block_line(document, target)
         if guardian_line:
@@ -603,6 +621,26 @@ def _footer(document: dict[str, Any], targets: list[dict[str, Any]] | None = Non
         if findings_md:
             lines.append(f"  findings.md: {sanitize_display_line(findings_md)}")
     return lines
+
+
+def _lens_failure_label(item: object) -> str:
+    """A failure entry as shown in the CLI: model plus the failed lens.
+
+    Entries carry lens: security | review | both. 'both' means every
+    finding from that model is absent; a single lens means the salvaged
+    sibling's findings ARE present, so the label names the lens rather
+    than claiming the whole model is missing. Legacy entries without a
+    lens field render as the bare model name.
+    """
+    if not isinstance(item, dict):
+        return sanitize_display_line(str(item))
+    label = sanitize_display_line(str(item.get("model") or "unknown model"))
+    lens = str(item.get("lens") or "").strip().lower()
+    if lens == "both":
+        label += " (both lenses)"
+    elif lens in ("security", "review"):
+        label += f" ({lens} lens)"
+    return label
 
 
 def _percent(value: Any) -> str:

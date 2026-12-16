@@ -19,19 +19,58 @@
 # model-agnostic: this checks the runtime type, never the model name,
 # since the underlying quirk isn't guaranteed to be limited to one
 # model.
-- name: Coerce the Security agent's findings to a real list, tolerating a JSON-encoded string
-  coerce_findings_encoding:
-    value: "{{ security_result.structured.findings | default([]) }}"
-    label: "Security lens"
-    model: "{{ security_result.resolved_model | default('') }}"
-  register: security_findings_coerce_result
+# One entry per lens dispatch: a single model's run wraps its
+# security_result/review_result in a one-entry list (byte-identical to
+# the pre-multi-model shape); the multi-model dispatch
+# (review_lens_models) accumulates one entry per model. Normalizing
+# here lets the coercion loop below treat both modes the same way.
+# security_results/review_results are defined only when lenses.yml ran
+# the multi-model loop this iteration (it resets them per target), so
+# under multi-model dispatch they are always present; a standalone
+# merge.yml caller that sets review_lens_models WITHOUT the lists gets
+# empty lists (default([])) -- which the absent-lens handling treats as
+# incomplete coverage -- instead of an undefined-variable error. The
+# single-dispatch fallback reads security_result/review_result the way
+# merge.yml always has, including for standalone callers (the offline
+# fixtures) that only define those.
+- name: Normalize the lens results into lists
+  ansible.builtin.set_fact:
+    _security_lens_results: "{{ (security_results | default([])) if (review_multi_model_dispatch | bool) else [security_result] }}"
+    _review_lens_results: "{{ (review_results | default([])) if (review_multi_model_dispatch | bool) else [review_result] }}"
 
-- name: Coerce the Review agent's findings to a real list, tolerating a JSON-encoded string
+# Which dispatch lenses produced no result for ANY model (multi-model
+# only; single-model dispatch fails the run instead of reaching here
+# with a missing lens). A missing lens means its findings are entirely
+# absent -- its lens scores would compute from zero findings and read
+# as clean 100s -- so the verdict is forced NEEDS_CHANGES below and
+# named in the job output. Byte-compat: [] unless multi-model dispatch
+# is missing a lens.
+- name: Record which dispatch lenses never ran
+  ansible.builtin.set_fact:
+    review_absent_lenses: >-
+      {{ ((['security'] if ((security_results | default([])) | length == 0) else [])
+          + (['review'] if ((review_results | default([])) | length == 0) else []))
+         if (review_multi_model_dispatch | bool) else [] }}
+
+- name: Coerce each Security lens result's findings to a real list, tolerating a JSON-encoded string
   coerce_findings_encoding:
-    value: "{{ review_result.structured.findings | default([]) }}"
-    label: "Review lens"
-    model: "{{ review_result.resolved_model | default('') }}"
-  register: review_findings_coerce_result
+    value: "{{ item.structured.findings | default([]) }}"
+    label: "Security lens ({{ item.resolved_model | default('model unknown') }})"
+    model: "{{ item.resolved_model | default('') }}"
+  loop: "{{ _security_lens_results }}"
+  loop_control:
+    label: "{{ item.resolved_model | default('model unknown') }}"
+  register: security_findings_coerce_results
+
+- name: Coerce each Review lens result's findings to a real list, tolerating a JSON-encoded string
+  coerce_findings_encoding:
+    value: "{{ item.structured.findings | default([]) }}"
+    label: "Review lens ({{ item.resolved_model | default('model unknown') }})"
+    model: "{{ item.resolved_model | default('') }}"
+  loop: "{{ _review_lens_results }}"
+  loop_control:
+    label: "{{ item.resolved_model | default('model unknown') }}"
+  register: review_findings_coerce_results
 
 # The coerce tasks above stamp each finding with the runtime-resolved
 # model of the lens that produced it (per-finding `model` field). It
@@ -39,9 +78,11 @@
 # summary.json, so consumers can attribute each finding to the model
 # that reported it; under a multi-model lens dispatch (review_lens_models)
 # this is the record of which model found what.
-- name: Combine findings from both agents
+- name: Combine findings from all lens results
   ansible.builtin.set_fact:
-    combined_findings: "{{ security_findings_coerce_result.findings + review_findings_coerce_result.findings }}"
+    combined_findings: >-
+      {{ security_findings_coerce_results.results | map(attribute='findings') | list | flatten
+         + review_findings_coerce_results.results | map(attribute='findings') | list | flatten }}
 
 # A lens agent's finding can echo evidence text verbatim out of the
 # injected "## Prior review" section instead of re-deriving it from
@@ -137,10 +178,25 @@
 # case-insensitive by default, so dedup_key/evidence_dedup_key
 # matching lowercases before comparing, replicated here for identical
 # behavior.
-- name: Deduplicate findings (exact file:line, then file + collapsed evidence text)
+# MULTI-MODEL MERGE POLICY: UNION + VERIFY. Deliberately NOT a
+# consensus/majority gate. On the measurement that motivated
+# review_lens_models, four models reviewed the same CI
+# pipeline and the central finding was reported by exactly ONE of
+# them, while another model certified the affected control as clean.
+# A majority vote would have discarded the true finding 3-to-1. Every
+# lens finding survives dedup (union); the existing verify stage
+# re-checks every Critical/Major exactly as it does today. Do not
+# "simplify" this into a vote -- a finding reported by a minority of
+# models is the exact signal this feature exists to surface.
+- name: Deduplicate findings (title key under multi-model dispatch; file:line then evidence otherwise)
   dedupe_findings:
     findings: "{{ combined_findings }}"
     severity_points: "{{ severity_points }}"
+    # title_in_key only under multi-model dispatch: two models
+    # reporting different issues at the same file:line must both
+    # survive. Unset-var runs keep the plain file:line key, so
+    # single-model dedup behavior is byte-identical.
+    title_in_key: "{{ review_multi_model_dispatch | bool }}"
   register: dedupe_result
 
 - name: Store the deduplicated findings
@@ -173,6 +229,9 @@
   compute_review_scores:
     findings: "{{ deduped_findings | rejectattr('evidence_status', 'equalto', 'refuted') | list }}"
     severity_points: "{{ severity_points }}"
+    # A dispatch lens with no results from any model forces
+    # NEEDS_CHANGES: incomplete coverage must not read as READY.
+    absent_lenses: "{{ review_absent_lenses | default([]) }}"
   register: score_result
 
 - name: Store the computed scores and verdict
@@ -182,6 +241,19 @@
     score_quality: "{{ score_result.score_quality }}"
     score_overall: "{{ score_result.score_overall }}"
     review_verdict: "{{ score_result.verdict }}"
+
+# Names the absent lens in the job output, not just in summary.json's
+# lens_model_failures: a run whose Review lens never ran reads as
+# NEEDS_CHANGES here, with the reason stated where a human looks first.
+- name: Make an absent dispatch lens visible in the job output
+  when: review_absent_lenses | default([]) | length > 0
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: the {{ review_absent_lenses | join(' and ') }} lens(es) produced no
+      results for any configured model; this review has NO findings from
+      {{ 'them' if (review_absent_lenses | length > 1) else 'it' }} and its
+      verdict is forced to NEEDS_CHANGES for incomplete coverage. The per-model
+      failures are recorded in lens_model_failures.
 
 # The plugin enforces max(10, 100 - sum(points)), so scores should
 # never fall outside [10, 100]. A value outside that range means the
@@ -216,12 +288,18 @@
 # keep-and-annotate) for rendering. Without this filter, this
 # invariant would see the still-Critical/Major severity, expect
 # NEEDS_CHANGES, and fail on any refuted Critical/Major finding.
+#
+# The other direction the invariant allows: review_absent_lenses
+# (multi-model dispatch where one dispatch lens produced no result for
+# any model) forces NEEDS_CHANGES with zero blocking findings, because
+# incomplete coverage must not read as READY.
 - name: Verify the verdict matches the severity invariant
   ansible.builtin.assert:
     that:
       - >-
-        (deduped_findings | rejectattr('evidence_status', 'equalto', 'refuted')
-         | selectattr('severity', 'in', ['Critical', 'Major']) | list | length > 0)
+        ((deduped_findings | rejectattr('evidence_status', 'equalto', 'refuted')
+          | selectattr('severity', 'in', ['Critical', 'Major']) | list | length > 0)
+         or (review_absent_lenses | default([]) | length > 0))
         == (review_verdict == 'NEEDS_CHANGES')
     fail_msg: >-
       review_verdict ({{ review_verdict }}) doesn't match the severity
