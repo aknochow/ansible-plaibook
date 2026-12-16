@@ -224,7 +224,7 @@ No findings: clean scan.
 
 ### Limitations
 This review was performed by an AI agent via a deterministic Ansible
-pipeline ({% if agent_family | default('') == 'claude_cli' %}aknochow.claude{% elif agent_family | default('') %}aknochow.{{ agent_family }}{% else %}aknochow.claude{% endif %}{% if use_sandbox | default(false) | bool %} + aknochow.openshell{% endif %}). It is a first pass, not a final approval. Final
+pipeline ({% if review_agent_family | default('') == 'claude_cli' %}aknochow.claude{% elif review_agent_family | default('') %}aknochow.{{ review_agent_family }}{% else %}aknochow.claude{% endif %}{% if use_sandbox | default(false) | bool %} + aknochow.openshell{% endif %}). It is a first pass, not a final approval. Final
 approval belongs to human maintainers.
 {% if review_lens_diff_screened | default(false) | bool %}
 
