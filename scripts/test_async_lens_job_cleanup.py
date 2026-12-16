@@ -69,8 +69,32 @@ def test_every_async_job_is_inside_the_block_that_removes_it(name):
     waits = [t for t in _walk(tasks) if "ansible.builtin.async_status" in t]
     assert waits and all(any(t is i for i in inside) for t in waits)
 
-    (cleanup,) = block["always"]
+    # The always section collects and builds the normalized results
+    # before removing the job files (so a wait failure cannot strand a
+    # finished lens), so the cleanup include is the LAST entry, not the
+    # only one.
+    cleanup_tasks = [t for t in block["always"] if "ansible.builtin.include_tasks" in t]
+    (cleanup,) = cleanup_tasks
     assert cleanup["ansible.builtin.include_tasks"] == "remove_async_lens_jobs.yml"
+    assert block["always"][0] is cleanup
+    # Cleanup runs FIRST (guaranteed removal of the async job files,
+    # which hold prompts and the diff), then exactly the three guarded
+    # set_facts -- collect, build Security, build Review -- so a wait
+    # failure cannot strand a finished lens's results AND a build error
+    # cannot skip the cleanup. This is what actually protects the
+    # timeout fix. Other families keep only the cleanup include.
+    always_set_facts = [t for t in block["always"] if "ansible.builtin.set_fact" in t]
+    if name == "dispatch_lens_openai.yml":
+        assert [t["name"] for t in always_set_facts] == [
+            "OpenAI: collect both lens results",
+            "OpenAI: build the normalized Security result",
+            "OpenAI: build the normalized Review result",
+        ]
+        assert block["always"][0] is cleanup
+        assert block["always"].index(always_set_facts[-1]) > block["always"].index(cleanup)
+        assert all(t.get("when") == "_openai_lens_jobs.results is defined" for t in always_set_facts)
+    else:
+        assert not always_set_facts
     assert cleanup["vars"]["async_lens_jobs"] == [f"{{{{ {j} }}}}" for j in jobs]
     assert cleanup["vars"]["async_lens_job_seconds"] == seconds
     # The wait in the cleanup must cover each dispatch's own async limit.

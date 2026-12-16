@@ -6,7 +6,7 @@ footer's per-stage model line and summary.json's models key.
 """
 from __future__ import annotations
 
-from stage_models import models_by_stage
+from stage_models import models_by_stage, unmapped_labels
 
 
 def _call(lens: str, model: str, target: str = "org/repo#1", **extra) -> dict:
@@ -56,6 +56,38 @@ def test_target_filter_keeps_other_targets_calls_out():
 def test_unknown_lens_label_is_ignored_not_guessed_into_a_stage():
     result = models_by_stage([_call("brand-new-stage", "model-x")])
     assert result == {"lens": [], "verify": [], "explore": []}
+
+
+def test_unknown_lens_label_is_reported_not_silent():
+    # The Minor from #332's review: an unmapped dispatch label must be
+    # visible, not silently absent from the per-stage model list.
+    calls = [
+        _call("security", "model-a"),
+        _call("brand-new-stage", "model-x"),
+        _call("brand-new-stage", "model-x"),  # duplicate: reported once
+        _call("another-label", "model-x"),
+        _call("brand-new-stage", "model-y"),
+    ]
+    assert unmapped_labels(calls) == [
+        "brand-new-stage(model-x)",
+        "another-label(model-x)",
+        "brand-new-stage(model-y)",
+    ]
+
+
+def test_unmapped_labels_respects_the_target_filter():
+    calls = [
+        _call("brand-new-stage", "model-x", target="org/one#1"),
+        _call("brand-new-stage", "model-y", target="org/two#2"),
+    ]
+    assert unmapped_labels(calls, target="org/one#1") == ["brand-new-stage(model-x)"]
+
+
+def test_unmapped_labels_empty_for_mapped_or_modelless_calls():
+    assert unmapped_labels([_call("security", "m"), _call("verify", "m")]) == []
+    assert unmapped_labels([{"target": "t", "lens": "no-model"}]) == []
+    assert unmapped_labels([]) == []
+    assert unmapped_labels(None) == []
 
 
 def test_missing_or_empty_model_entries_are_skipped():

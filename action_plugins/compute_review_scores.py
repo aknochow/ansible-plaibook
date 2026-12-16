@@ -70,13 +70,28 @@ def _compute_lens_score(
     return float(max(10, 100 - points))
 
 
-def compute_verdict(findings: list[dict]) -> str:
-    """NEEDS_CHANGES if any surviving Critical/Major finding, else READY_FOR_HUMAN_REVIEW."""
+def compute_verdict(findings: list[dict], absent_lenses: list[str] | None = None) -> str:
+    """NEEDS_CHANGES if any surviving Critical/Major finding, else READY_FOR_HUMAN_REVIEW.
+
+    With absent_lenses (multi-model dispatch where one dispatch lens
+    never produced a result for ANY model), the verdict is forced to
+    NEEDS_CHANGES: a run that never heard from one lens has incomplete
+    coverage and must not read as READY -- its lens scores are computed
+    from zero findings and would otherwise present as clean 100s
+    (Opus review round on #333: a security-only run reaching
+    READY_FOR_HUMAN_REVIEW with 100% functionality/quality).
+    """
+    if absent_lenses:
+        return "NEEDS_CHANGES"
     has_blocking_finding = any(finding["severity"] in ("Critical", "Major") for finding in findings)
     return "NEEDS_CHANGES" if has_blocking_finding else "READY_FOR_HUMAN_REVIEW"
 
 
-def compute_scores_and_verdict(findings: list[dict], severity_points: dict[str, float]) -> dict[str, float | str]:
+def compute_scores_and_verdict(
+    findings: list[dict],
+    severity_points: dict[str, float],
+    absent_lenses: list[str] | None = None,
+) -> dict[str, float | str]:
     # Checked separately from the unknown-severity validation below: a
     # finding missing the 'severity' or 'lens' key entirely would
     # otherwise raise a raw KeyError from this function's own set-
@@ -104,7 +119,7 @@ def compute_scores_and_verdict(findings: list[dict], severity_points: dict[str, 
         "score_security": scores["Security"],
         "score_quality": scores["Quality"],
         "score_overall": overall,
-        "verdict": compute_verdict(findings),
+        "verdict": compute_verdict(findings, absent_lenses),
     }
 
 
@@ -112,7 +127,7 @@ class ActionModule(ActionBase):
     """Compute scores/verdict from a findings list -- real Python instead of three hand-duplicated Jinja copies."""
 
     _requires_connection = False
-    _VALID_ARGS = frozenset(("findings", "severity_points"))
+    _VALID_ARGS = frozenset(("findings", "severity_points", "absent_lenses"))
 
     def run(self, tmp=None, task_vars=None):
         if task_vars is None:
@@ -129,7 +144,9 @@ class ActionModule(ActionBase):
             return result
 
         try:
-            computed = compute_scores_and_verdict(findings, severity_points)
+            computed = compute_scores_and_verdict(
+                findings, severity_points, self._task.args.get("absent_lenses") or []
+            )
         except InvalidFindingError as exc:
             result["failed"] = True
             result["msg"] = str(exc)

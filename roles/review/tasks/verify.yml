@@ -117,6 +117,9 @@
       compute_review_scores:
         findings: "{{ deduped_findings | rejectattr('evidence_status', 'equalto', 'refuted') | list }}"
         severity_points: "{{ severity_points }}"
+        # Preserve merge.yml's forced NEEDS_CHANGES for a dispatch lens
+        # with no results from any model (incomplete coverage).
+        absent_lenses: "{{ review_absent_lenses | default([]) }}"
       register: verify_score_result
 
     - name: Store the recomputed scores and verdict

@@ -33,6 +33,16 @@
 {% if guardian_forced_needs_changes | default(false) %}
 **Blocked by ai-guardian**: {{ guardian_blocking_findings | length }} finding(s) in a blocking category ({{ guardian_blocking_findings | map(attribute='rule_id') | list | unique | join(', ') }}) — see Security Scan below. This applies independently of the lens/verify scores and findings above.
 {% endif %}
+{% if (review_lens_model_failures | default([])) | length > 0 %}
+**Failed lens models**: {{ review_lens_model_failures | length }} model/lens dispatch(es) errored and their findings are absent from this report:
+{% for failure in review_lens_model_failures %}
+- {{ failure.model }} — {{ failure.lens }} lens{% if failure.lens == 'both' %}es{% endif %}: `{{ failure.error | replace('`', '') }}`
+{% endfor %}
+Any lens that did produce results for these models was kept; only the failed lens(es) above are missing.
+{% endif %}
+{% if (review_absent_lenses | default([])) | length > 0 %}
+**Incomplete lens coverage**: the {{ review_absent_lenses | join(' and ') }} lens(es) produced no results for any configured model. The verdict is forced to NEEDS_CHANGES for incomplete coverage — the 100% scores below for that lens are computed from zero findings and are NOT coverage.
+{% endif %}
 
 ### Scores
 {% set scored_findings = deduped_findings | rejectattr('evidence_status', 'equalto', 'refuted') | list %}
