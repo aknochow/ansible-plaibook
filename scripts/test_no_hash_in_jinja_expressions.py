@@ -106,6 +106,53 @@ def _offenders_for_text(path: str, text: str) -> list[str]:
     return offenders
 
 
+def test_detection_controls():
+    """Positive and negative controls: the detector must actually detect.
+
+    Without these, a detection regression to always-false would pass
+    the main scan silently (a review caught this gap after the first
+    push -- the proofs had lived in ad-hoc scripts, not assertions).
+    """
+    # Known-bad forms must be flagged: unquoted '#' comments in
+    # expressions -- including the dict-literal style that shipped to
+    # main, and the quoted-braces form that defeats naive scanners.
+    assert _has_hash_parse_error("{{ { 'a': 1, # comment 'b': 2 } | to_json }}")
+    assert _has_hash_parse_error(
+        "{{ { 'run_id': last_run_id,\n# comment\n'status': 'ok' } | to_nice_json }}"
+    )
+    assert _has_hash_parse_error("{{ x ~ '}}' # comment }}")
+    # Known-good forms must stay clean: quoted '#' literals, Jinja
+    # comment blocks, '#' in text outside expressions.
+    assert not _has_hash_parse_error("{{ 'a#b' ~ repo ~ '#' ~ num }}")
+    assert not _has_hash_parse_error("prefix {# a legal jinja comment #} {{ var }}")
+    assert not _has_hash_parse_error("# a markdown heading with {{ var }} inside")
+
+
+def test_reinsertion_control_catches_the_original_bug():
+    """Re-inserting the exact merged-main bug into its own file is caught.
+
+    The strongest control: the real file, the real comment, the real
+    scan path.
+    """
+    path = os.path.join(REPO, "roles/review/tasks/write_last_run_files.yml")
+    text = open(path, encoding="utf-8").read()
+    marker = (
+        "'lens_model_failures': (pipeline_lens_model_failures | default([])) "
+        "+ (review_lens_model_failures | default([])),"
+    )
+    assert marker in text, "the marked line moved; update this control"
+    bad = text.replace(
+        marker,
+        "'lens_model_failures': (pipeline_lens_model_failures | default([]))\n"
+        "        # reintroduced comment\n"
+        "        + (review_lens_model_failures | default([])),",
+    )
+    assert bad != text
+    offenders = _offenders_for_text(os.path.relpath(path, REPO), bad)
+    assert offenders, "re-inserting the original bug was NOT caught"
+    assert not _offenders_for_text(os.path.relpath(path, REPO), text)
+
+
 def test_no_hash_comments_inside_jinja_expressions():
     offenders = []
     scanned = []
