@@ -581,14 +581,16 @@ class TestOpenaiLensResultValid:
         [
             {
                 "structured": {
-                    "findings": [{"file": "a.py", "line": 1, "severity": "Critical", "evidence": "x"}],
+                    "findings": [
+                        {"file": "a.py", "line": 1, "severity": "Critical", "evidence": "x", "lens": "Security"}
+                    ],
                     "scores": {"security": 80},
                 }
             },
             {"structured": {"findings": [], "scores": {}}},  # empty list: valid clean result
             {  # JSON-string quirk
                 "structured": {
-                    "findings": '[{"file": "a.py", "line": 1, "severity": "Nit", "evidence": "x"}]',
+                    "findings": '[{"file": "a.py", "line": 1, "severity": "Nit", "evidence": "x", "lens": "Quality"}]',
                     "scores": {},
                 }
             },
@@ -602,6 +604,7 @@ class TestOpenaiLensResultValid:
                             "line": 1,
                             "severity": "Major",
                             "evidence": "e",
+                            "lens": "Functionality",
                             "confidence": "HIGH",
                             "fix": "f",
                         }
@@ -636,7 +639,11 @@ class TestOpenaiLensResultValid:
             {"structured": {"findings": '{"a": 1}'}},  # decodes to a mapping
             # Malformed entries: must fail at dispatch, not at merge.
             {"structured": {"findings": [42]}},  # non-dict entry
-            {"structured": {"findings": [{"file": "a.py", "line": 1}]}},  # missing severity/evidence
+            {"structured": {"findings": [{"file": "a.py", "line": 1}]}},  # missing severity/evidence/lens
+            # Missing lens: passes dedupe's key check but crashes
+            # compute_review_scores -- must fail HERE, at dispatch, so
+            # the model is recorded as failed, not the whole merge.
+            {"structured": {"findings": [{"file": "a.py", "line": 1, "severity": "Critical", "evidence": "x"}]}},
             {  # unknown severity
                 "structured": {
                     "findings": [{"file": "a.py", "line": 1, "severity": "critical", "evidence": "x"}]

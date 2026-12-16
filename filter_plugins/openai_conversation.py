@@ -282,14 +282,15 @@ def openai_endpoint_allows_credential(base_url: str) -> bool:
     return _hostname_is_loopback(host)
 
 
-# The lens-result validity check mirrors dedupe_findings.py's required
-# keys and the response_format schema's severity enum: severity_points
-# (merge time) and _finding_item (vars/main.yml) both use exactly these
-# four severities. Keep the three lists in sync deliberately -- a
-# severity outside the set would otherwise pass dispatch and fail the
-# whole target's merge instead of recording one failed model.
+# The lens-result validity check mirrors compute_review_scores.py's
+# required per-finding keys (severity AND lens, plus dedupe's file/line/
+# evidence) and the response_format schema's severity enum:
+# severity_points (merge time), the _finding_item schema, and this set
+# must stay in sync deliberately -- a finding outside the contract
+# would otherwise pass dispatch and fail the whole target's merge
+# instead of recording one failed model.
 _LENS_SEVERITIES = frozenset(("Critical", "Major", "Minor", "Nit"))
-_LENS_REQUIRED_FINDING_KEYS = frozenset(("file", "line", "severity", "evidence"))
+_LENS_REQUIRED_FINDING_KEYS = frozenset(("file", "line", "severity", "evidence", "lens"))
 
 
 def _findings_list_valid(findings: object) -> bool:
@@ -319,11 +320,11 @@ def openai_lens_result_valid(result: object) -> bool:
     pass, be accumulated as coverage, and merge as zero findings --
     silent non-coverage. ``findings`` must be a list (the schema shape)
     or a JSON-encoded STRING -- and the string must actually decode to
-    a list. Every ENTRY must then be a dict carrying merge's required
-    keys (file, line, severity, evidence -- see dedupe_findings.py) with
-    a severity in the schema's enum, so malformed entries enter the
-    per-model rescue path here instead of failing the whole target's
-    merge. An empty list is a valid clean result.
+    a list. Every ENTRY must then be dict-carrying the full per-finding
+    contract (file, line, severity, evidence, lens -- see
+    compute_review_scores.py and dedupe_findings.py) with a severity in
+    the schema's enum, so malformed entries enter the per-model rescue
+    path here instead of failing the whole target's merge. An empty list is a valid clean result.
     """
     if not isinstance(result, dict):
         return False

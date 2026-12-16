@@ -36,7 +36,7 @@
 {% if (review_lens_model_failures | default([])) | length > 0 %}
 **Failed lens models**: {{ review_lens_model_failures | length }} model/lens dispatch(es) errored and their findings are absent from this report:
 {% for failure in review_lens_model_failures %}
-- {{ failure.model }} — {{ failure.lens }} lens{% if failure.lens == 'both' %}es{% endif %}: {{ failure.error }}
+- {{ failure.model }} — {{ failure.lens }} lens{% if failure.lens == 'both' %}es{% endif %}: `{{ failure.error | replace('`', '') }}`
 {% endfor %}
 Any lens that did produce results for these models was kept; only the failed lens(es) above are missing.
 {% endif %}
