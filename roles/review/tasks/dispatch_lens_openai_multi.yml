@@ -71,6 +71,12 @@
              ] }}
 
   rescue:
+    # Billable usage is recorded below even when the findings FAIL
+    # validation: the provider call happened and cost real money, and a
+    # run summary that silently drops it under-reports spend (this
+    # repo's own cost-estimate comments call under-reporting the worse
+    # error). Gated on the RAW result carrying usage, so a call that
+    # never produced a response fabricates no zero entry.
     - name: "Multi-model: salvage {{ _multi_model_item }}'s lens results that did produce structured output"
       # dispatch_lens_openai.yml collects and builds the normalized
       # results in its block's ALWAYS section (even when the wait fails
@@ -93,7 +99,15 @@
              + ([{'target': review_org_repo + '#' + review_number, 'lens': 'review',
                   'model': review_result.resolved_model, 'usage': review_result.usage_normalized,
                   'observed_cost_usd': review_result.observed_cost_usd | default(none)}]
-                if (_openai_review_raw | openai_lens_result_valid) else []) }}
+                if (_openai_review_raw | openai_lens_result_valid) else [])
+             + ([{'target': review_org_repo + '#' + review_number, 'lens': 'security',
+                  'model': security_result.resolved_model, 'usage': security_result.usage_normalized,
+                  'observed_cost_usd': security_result.observed_cost_usd | default(none)}]
+                if (not (_openai_security_raw | openai_lens_result_valid) and _openai_security_raw.usage is defined) else [])
+             + ([{'target': review_org_repo + '#' + review_number, 'lens': 'review',
+                  'model': review_result.resolved_model, 'usage': review_result.usage_normalized,
+                  'observed_cost_usd': review_result.observed_cost_usd | default(none)}]
+                if (not (_openai_review_raw | openai_lens_result_valid) and _openai_review_raw.usage is defined) else []) }}
 
     # xai_provider_error_message is the pipeline's generic provider-
     # error sanitizer despite the name: it redacts API keys, gRPC debug

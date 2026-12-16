@@ -279,15 +279,20 @@
           - review_lens_model_failures | selectattr('model', 'equalto', 'stub-model-e-null') | map(attribute='lens') | list == ['both']
           - review_lens_model_failures | selectattr('model', 'equalto', 'stub-model-f-no-findings') | map(attribute='lens') | list == ['both']
           - review_lens_model_failures | selectattr('model', 'equalto', 'stub-model-g-bad-findings-string') | map(attribute='lens') | list == ['both']
-          - pipeline_agent_calls | selectattr('lens', 'equalto', 'security') | list | length == 3
-          - pipeline_agent_calls | selectattr('lens', 'equalto', 'review') | list | length == 2
-          - pipeline_agent_calls | map(attribute='model') | list | unique | list | length == 3
+          # a and b succeed via the block accumulate; d's salvaged
+          # Security and e/f/g's billed-but-invalid calls record usage
+          # through the rescue -- real spend is never dropped.
+          - pipeline_agent_calls | selectattr('lens', 'equalto', 'security') | list | length == 6
+          - pipeline_agent_calls | selectattr('lens', 'equalto', 'review') | list | length == 5
+          - pipeline_agent_calls | map(attribute='model') | list | unique | list | length == 6
+          - pipeline_agent_calls | selectattr('model', 'equalto', 'stub-model-e-null') | list | length == 2
+          - pipeline_agent_calls | selectattr('model', 'equalto', 'stub-model-f-no-findings') | list | length == 2
         fail_msg: >-
           Multi-model dispatch failed: security_results={{ security_results | length }},
           review_results={{ review_results | length }},
           failures={{ review_lens_model_failures | to_json }},
           calls={{ pipeline_agent_calls | to_json }}
-        success_msg: "PASSED: 3 security results (1 salvaged), 2 review results, 5 recorded failures (4 both: c/e/f/g-target-9, 1 review: d), 5 agent calls recorded."
+        success_msg: "PASSED: 3 security results (1 salvaged), 2 review results, 5 recorded failures (4 both: c/e/f/g, 1 review: d), 11 usage entries (6 security, 5 review incl. failed-validation models)."
 
     - name: Run the real merge.yml over the accumulated results
       ansible.builtin.include_role:
@@ -330,7 +335,10 @@
     - name: Assert summary.json records models and failures
       ansible.builtin.assert:
         that:
-          - summary_data.models.lens == ['stub-model-a', 'stub-model-b', 'stub-model-d-review-fails']
+          # Stage attribution includes every model that BILLed usage,
+          # including the failed-validation ones (e/f/g) -- the run's
+          # spend record, not a coverage claim.
+          - summary_data.models.lens == ['stub-model-a', 'stub-model-b', 'stub-model-d-review-fails', 'stub-model-e-null', 'stub-model-f-no-findings', 'stub-model-g-bad-findings-string']
           - summary_data.lens_model_failures | length == 5
           - summary_data.lens_model_failures | selectattr('model', 'equalto', 'stub-model-c-fails') | map(attribute='lens') | list == ['both']
           - summary_data.lens_model_failures | selectattr('model', 'equalto', 'stub-model-d-review-fails') | map(attribute='lens') | list == ['review']
