@@ -33,7 +33,7 @@ version: 3
 
 images:
   base_image:
-    name: registry.access.redhat.com/hi/python:3.12-builder@sha256:21fe774900b045b88b279ff8c4341270d9cb2232e9a8452203b5a5a1ca3a1bc4
+    name: registry.access.redhat.com/hi/python:3.12-builder@sha256:bb093041b462db0dd405529240b98e4652b1c19453e476e8e7e196b95cc7d636
 
 options:
   package_manager_path: /usr/bin/dnf
