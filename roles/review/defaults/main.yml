@@ -232,6 +232,47 @@ review_openai_model: >-
        ) }}
 review_explore_openai_model: "{{ lookup('ansible.builtin.env', 'ANSIBLE_REVIEW_EXPLORE_OPENAI_MODEL') | default(review_openai_model, true) }}"
 review_verify_openai_model: "{{ lookup('ansible.builtin.env', 'ANSIBLE_REVIEW_VERIFY_OPENAI_MODEL') | default(review_openai_model, true) }}"
+# Optional: dispatch the two lenses once per model in this list, merge
+# the findings with union semantics, and tag every finding with the
+# model that reported it (the per-finding `model` field). Unset or
+# empty means the single-model dispatch path with unchanged behaviour;
+# the only output difference is additive -- summary.json and
+# last_run.json carry an empty lens_model_failures list, and the
+# per-stage model attribution from the other feature in this PR.
+#
+# agent_family=openai only. Each entry is an OpenAI-compatible model
+# id; per-entry base_url/api_key resolution mirrors
+# review_openai_model's own grok-vs-openai default chain, so a list may
+# mix xAI grok models and hosted OpenAI models.
+#
+# Merge policy is UNION + VERIFY, deliberately not a consensus vote:
+# on the measurement that motivated this feature, four models reviewed
+# the same CI pipeline and the central finding was reported by
+# exactly one of them, while another certified the affected control as
+# clean. A majority gate would have discarded the true finding 3-to-1.
+# See merge.yml's dedup comment. Only the lenses are multiplied; the
+# exploration pass and the verify stage keep their own single models.
+# A model that errors does not stop the run: the remaining models'
+# findings are kept and the failure is recorded in
+# lens_model_failures in summary.json and last_run.json.
+review_lens_models: []
+# True when multi-model dispatch (or its validation) must run: a
+# nonempty list, or ANY value that is not a real list -- an empty
+# mapping or a scalar must be rejected loudly by lenses.yml's
+# validation, not silently treated as "unset". An actual empty list
+# (sequence, not string, not mapping, length 0) is the only
+# unset-equivalent, selecting single-model behavior. Kept as its own
+# computed default so merge.yml/persist.yml gates read one flag
+# instead of re-deriving it (and re-templating review_lens_models) at
+# every call site.
+review_multi_model_dispatch: >-
+  {{ review_lens_models is defined
+     and not (
+       review_lens_models is sequence
+       and review_lens_models is not string
+       and review_lens_models is not mapping
+       and review_lens_models | length == 0
+     ) }}
 review_openai_max_completion_tokens: "{{ lookup('ansible.builtin.env', 'ANSIBLE_REVIEW_OPENAI_MAX_COMPLETION_TOKENS') | default(32768, true) | int }}"
 # Optional explicit reasoning effort for the structured lens calls. Leave
 # this empty for the API default. gpt-5.6 is the exception: Chat Completions
@@ -254,6 +295,10 @@ review_openai_instruction_role: "{{ lookup('ansible.builtin.env', 'ANSIBLE_REVIE
 # true sends llama.cpp's chat_template_kwargs extension. Only for a
 # llama.cpp server; hosted APIs reject it.
 review_openai_llama_server_mode: "{{ lookup('ansible.builtin.env', 'ANSIBLE_REVIEW_OPENAI_LLAMA_SERVER_MODE') | default(false, true) | bool }}"
+# Module used for the OpenAI lens dispatch, allowlisted in
+# dispatch_lens_openai.yml so offline tests can substitute a stub that
+# never calls a provider (same pattern as xai_chat_module).
+openai_chat_module: "{{ lookup('ansible.builtin.env', 'ANSIBLE_OPENAI_CHAT_MODULE') | default('aknochow.openai.chat', true) }}"
 
 # aknochow.claude.agent auth for agent_family=claude_cli: no
 # ANTHROPIC_API_KEY/provider config here on purpose, mirroring

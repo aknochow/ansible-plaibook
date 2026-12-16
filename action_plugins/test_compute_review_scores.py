@@ -152,6 +152,34 @@ def test_verdict_ready_when_only_minor_and_nit():
     assert result["verdict"] == "READY_FOR_HUMAN_REVIEW"
 
 
+def test_absent_lens_forces_needs_changes_even_with_no_findings():
+    # The Opus round on #333: a security-only run scored 100% on
+    # functionality/quality from zero Review findings and read as
+    # READY. A dispatch lens with no results from any model is
+    # incomplete coverage -- the verdict is forced NEEDS_CHANGES.
+    result = compute_scores_and_verdict([], SEVERITY_POINTS, absent_lenses=["review"])
+    assert result["verdict"] == "NEEDS_CHANGES"
+    # The scores themselves still compute (from zero findings for the
+    # absent lens) -- it is the verdict that reports the gap.
+    assert result["score_functionality"] == 100.0
+
+
+def test_absent_lens_forces_needs_changes_over_nonblocking_findings():
+    findings = [_finding("Security", "Minor")]
+    result = compute_scores_and_verdict(findings, SEVERITY_POINTS, absent_lenses=["review"])
+    assert result["verdict"] == "NEEDS_CHANGES"
+
+
+def test_absent_lens_empty_or_none_keeps_legacy_behavior():
+    findings = [_finding("Functionality", "Minor")]
+    assert compute_scores_and_verdict(findings, SEVERITY_POINTS, absent_lenses=[])["verdict"] == (
+        "READY_FOR_HUMAN_REVIEW"
+    )
+    assert compute_scores_and_verdict(findings, SEVERITY_POINTS, absent_lenses=None)["verdict"] == (
+        "READY_FOR_HUMAN_REVIEW"
+    )
+
+
 def test_unknown_severity_raises_instead_of_keyerror():
     # Verified finding from dogfooding this exact plugin: a raw
     # severity_points[finding["severity"]] KeyError would be an opaque

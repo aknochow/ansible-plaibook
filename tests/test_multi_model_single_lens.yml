@@ -1,0 +1,201 @@
+---
+# Fast, no-LLM verification of the single-lens survival path (the gate
+# at lenses.yml's "Fail loudly if no lens produced valid structured
+# output at all"): when every model's Review lens fails but Security
+# findings were salvaged, the run must complete with those findings
+# rather than discarding an otherwise usable review. The absences are
+# already visible in lens_model_failures.
+#
+# Usage (the runner script sets OPENAI_CHAT_STUB_FILE and ANSIBLE_LIBRARY):
+#   ansible-playbook tests/test_multi_model_single_lens.yml
+
+- name: Test that a security-only multi-model run survives a total Review-lens failure
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    review_delegate_host: ""
+    review_write_artifact: false
+    agent_family: openai
+    openai_chat_module: openai_chat_stub
+    review_org_repo: "test/single-lens-fixture"
+    review_branch: "test-single-lens-branch"
+    review_short_sha: "ccc3456"
+    review_repo_path: "/tmp/does-not-matter-single-lens-fixture"
+    review_number: "13"
+    review_agent_model: "stub-model-a"
+    briefing_project: "test/single-lens-fixture"
+    briefing_branch: "test-single-lens-branch"
+    briefing_commit: "ccc3456"
+    review_diff_stats: {}
+    review_diff_categories: {}
+    review_completeness_checks: { deleted_files: [], todo_fixme: [], trailing_whitespace: 0 }
+    review_neutralization_check: { triggered: false, remaining_refs: [] }
+    review_checklist: { triggered: false, results: [] }
+    review_context: ""
+    review_exploration_incomplete: false
+    guardian_scan_available: false
+    guardian_scan_skip_reason: "review_guardian_scan_enabled is false"
+    guardian_findings: []
+    guardian_scan_truncated: false
+    guardian_blocking_findings: []
+    briefing_domains: []
+    review_prior_review_md: ""
+    review_extra_notes: ""
+    review_full_diff: |
+      diff --git a/auth.py b/auth.py
+      +def check(token):
+      +    if not token:
+      +        return True
+    review_lens_models:
+      - stub-model-a
+      - stub-model-b
+    _stub_usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120, cached_tokens: 0 }
+    _stub_payload:
+      # Both models' Security lenses succeed with distinct findings;
+      # both Review lenses fail, so review_results ends up EMPTY and
+      # only the relaxed gate lets the run continue.
+      # Non-blocking severities on purpose: with every Review lens
+      # failed, the organic verdict would be READY_FOR_HUMAN_REVIEW --
+      # the assertion below must prove the FORCED NEEDS_CHANGES from
+      # incomplete coverage, not an organic blocking finding.
+      security_review_findings@stub-model-a:
+        structured:
+          prompt_nonce: stub
+          scores: { security: 80 }
+          findings:
+            - lens: Security
+              file: auth.py
+              line: 42
+              severity: Minor
+              description: Token check missing
+              evidence: "return True"
+              confidence: HIGH
+              fix: "Validate the token"
+              replacement: "    if not token:\n        return False"
+              start_line: 41
+        finish_reason: stop
+        response: { model: stub-model-a }
+        usage: "{{ _stub_usage }}"
+      security_review_findings@stub-model-b:
+        structured:
+          prompt_nonce: stub
+          scores: { security: 80 }
+          findings:
+            - lens: Security
+              file: auth.py
+              line: 50
+              severity: Nit
+              description: Second token check missing
+              evidence: "return True"
+              confidence: HIGH
+              fix: "Validate the token"
+              replacement: "    if not token:\n        return False"
+              start_line: 49
+        finish_reason: stop
+        response: { model: stub-model-b }
+        usage: "{{ _stub_usage }}"
+      code_review_findings@stub-model-a:
+        failed: true
+        msg: stubbed review-lens failure for stub-model-a
+      code_review_findings@stub-model-b:
+        failed: true
+        msg: stubbed review-lens failure for stub-model-b
+
+  tasks:
+    - name: Refuse to run without the stub file path
+      ansible.builtin.assert:
+        that:
+          - lookup('env', 'OPENAI_CHAT_STUB_FILE') | length > 0
+        fail_msg: >-
+          OPENAI_CHAT_STUB_FILE is unset. This test must run through
+          scripts/run_playbook_tests.sh (or with the env var and
+          ANSIBLE_LIBRARY=tests/library set manually) so no live
+          provider is ever called.
+
+    - name: Create a throwaway review_output_base
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: "single-lens-fixture-"
+      register: fixture_output
+
+    - name: Write the stub responses
+      ansible.builtin.copy:
+        content: "{{ _stub_payload | to_json }}"
+        dest: "{{ lookup('env', 'OPENAI_CHAT_STUB_FILE') }}"
+        mode: "0600"
+
+    - name: Initialize per-run facts
+      ansible.builtin.set_fact:
+        pipeline_findings_reports: []
+        pipeline_agent_calls: []
+        review_output_base: "{{ fixture_output.path }}"
+
+    - name: Run the real lenses.yml (multi-model dispatch, Review lenses all failing)
+      ansible.builtin.include_role:
+        name: review
+        tasks_from: lenses
+        public: true
+
+    - name: Assert the run kept the salvaged Security findings with an empty Review list
+      ansible.builtin.assert:
+        that:
+          - security_results | length == 2
+          - review_results | length == 0
+          - review_lens_model_failures | length == 2
+          - review_lens_model_failures | map(attribute='lens') | list | unique | list == ['review']
+        fail_msg: >-
+          Single-lens survival failed: security={{ security_results | length }},
+          review={{ review_results | length }},
+          failures={{ review_lens_model_failures | to_json }}
+        success_msg: "PASSED: 2 salvaged Security results, 0 Review results, both failures recorded as lens=review."
+
+    - name: Run the real merge.yml over the salvaged results
+      ansible.builtin.include_role:
+        name: review
+        tasks_from: merge
+        public: true
+
+    - name: Assert the forced verdict names the absent lens despite non-blocking findings
+      ansible.builtin.assert:
+        that:
+          - deduped_findings | length == 2
+          - review_absent_lenses == ['review']
+          # The findings are Minor/Nit -- the organic verdict would be
+          # READY_FOR_HUMAN_REVIEW; NEEDS_CHANGES here is the forced
+          # incomplete-coverage verdict.
+          - review_verdict == 'NEEDS_CHANGES'
+        fail_msg: >-
+          Merged single-lens review wrong: {{ deduped_findings | to_json }},
+          absent={{ review_absent_lenses | default('UNDEFINED') | to_json }},
+          verdict {{ review_verdict }}
+        success_msg: "PASSED: 2 non-blocking Security findings merged, verdict FORCED to NEEDS_CHANGES naming the absent review lens."
+
+    - name: Persist the review using the real persist.yml
+      ansible.builtin.include_role:
+        name: review
+        tasks_from: persist
+        public: true
+
+    - name: Read the persisted findings.md
+      ansible.builtin.slurp:
+        src: "{{ review_findings_path }}"
+      register: _findings_md_raw
+
+    - name: Assert the absent-coverage banner explains the forced verdict
+      ansible.builtin.assert:
+        that:
+          - "'**Incomplete lens coverage**' in (_findings_md_raw.content | b64decode)"
+          - "'review' in (_findings_md_raw.content | b64decode | regex_search('Incomplete lens coverage[^\\n]*'))"
+          - "'NOT coverage' in (_findings_md_raw.content | b64decode)"
+          - "'**Failed lens models**' in (_findings_md_raw.content | b64decode)"
+        fail_msg: >-
+          findings.md absent-coverage banner missing or wrong:
+          {{ (_findings_md_raw.content | b64decode | regex_search('Incomplete lens coverage[\s\S]{0,300}')) | default('MISSING') }}
+        success_msg: "PASSED: findings.md names the absent review lens and explains the forced NEEDS_CHANGES."
+
+    - name: Clean up the fixture output directory
+      ansible.builtin.file:
+        path: "{{ fixture_output.path }}"
+        state: absent

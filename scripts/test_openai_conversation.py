@@ -402,3 +402,291 @@ def test_failure_reason_reports_the_real_error():
     assert "RST_STREAM" in reason({"finished": 1, "failed": False, "msg": _RST_STREAM})
     assert "finish_reason=length" in reason({"finished": 1, "structured": None, "finish_reason": "length"})
     assert "wait budget" in reason({"finished": 0})
+
+
+class TestOpenaiIsXaiEndpoint:
+    """Exact-hostname credential boundary for the multi-model dispatch.
+
+    The Critical from #333's bot review: a prefix regex also matched
+    attacker lookalikes and userinfo URLs, sending the xAI key to a
+    host that didn't issue it. The predicate must match ONLY the parsed
+    hostname api.x.ai.
+    """
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://api.x.ai/v1",
+            "https://api.x.ai",
+            "https://api.x.ai:443/v1",
+            "https://api.x.ai./v1",  # terminal FQDN dot: DNS-equivalent
+            "HTTPS://API.X.AI/v1",
+            "https://api.x.ai/v1 ",
+        ],
+    )
+    def test_exact_host_matches(self, url):
+        from openai_conversation import openai_is_xai_endpoint
+
+        assert openai_is_xai_endpoint(url) is True
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://api.x.ai.attacker.example",  # lookalike suffix
+            "https://api.x.ai.example.com",
+            "https://api.x.ai@evil.example",  # userinfo: host is evil.example
+            "https://user:api.x.ai@evil.example/v1",
+            "https://notapi.x.ai/v1",
+            "https://x.ai/v1",
+            "http://api.x.ai/v1",  # cleartext: never send the key
+            "HTTP://API.X.AI/v1",
+            "https://api.x.ai../v1",  # double dot is malformed, not a name to guess about
+            "",
+            None,
+            "not a url",
+        ],
+    )
+    def test_lookalikes_and_userinfo_do_not_match(self, url):
+        from openai_conversation import openai_is_xai_endpoint
+
+        assert openai_is_xai_endpoint(url) is False
+
+
+class TestOpenaiEndpointAllowsCredential:
+    """HTTPS-or-loopback policy for sending provider credentials.
+
+    An http:// OPENAI_BASE_URL must never receive a provider key in
+    cleartext. The wrapper (dispatch_lens_openai_multi.yml) resolves the
+    endpoint and key into no_log facts, then asserts this policy BEFORE
+    dispatch; HTTP is only permitted for loopback hosts, which receive
+    an automatic non-secret local key (ANSIBLE_OPENAI_LOCAL_API_KEY
+    overrides it) instead of a provider credential.
+    """
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://api.openai.com/v1",
+            "https://api.x.ai/v1",
+            "https://router.internal:8000/v1",
+            "http://localhost:11434/v1",  # Ollama
+            "http://localhost.:8000/v1",
+            "http://127.0.0.1:8000/v1",
+            "http://127.255.0.7:8000/v1",  # all of 127.0.0.0/8 is loopback
+            "http://[::1]:8080/v1",
+            "https://localhost:8000/v1",
+        ],
+    )
+    def test_allowed_endpoints(self, url):
+        from openai_conversation import openai_endpoint_allows_credential
+
+        assert openai_endpoint_allows_credential(url) is True
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://api.openai.com/v1",  # cleartext non-loopback: fail closed
+            "http://192.168.1.5:8000/v1",  # LAN host is not loopback
+            "http://127.attacker.example/v1",  # 127. prefix is NOT a loopback IP
+            "http://localhost.evil.example/v1",  # localhost suffix is not localhost
+            "HTTP://example.com/v1",
+            "ftp://api.openai.com",
+            "//api.openai.com/v1",  # no scheme
+            "",
+            None,
+            "not a url",
+        ],
+    )
+    def test_refused_endpoints(self, url):
+        from openai_conversation import openai_endpoint_allows_credential
+
+        assert openai_endpoint_allows_credential(url) is False
+
+
+class TestOpenaiEndpointDisplay:
+    """Failure-message rendering: userinfo must never reach job output."""
+
+    @pytest.mark.parametrize(
+        "url,expected",
+        [
+            # Userinfo stripped, PATH omitted (it may carry a token).
+            ("https://user:secret@api.openai.com/v1?token=abc", "https://api.openai.com"),
+            ("https://api.x.ai:8443/v1", "https://api.x.ai:8443"),
+            ("http://127.0.0.1:8000/v1", "http://127.0.0.1:8000"),
+            ("http://localhost:11434", "http://localhost:11434"),
+            # No hostname, or an unparseable port: fixed placeholder --
+            # the raw text (which may carry credentials) is never echoed.
+            ("http://user:secret@", "<redacted endpoint>"),
+            ("not a url", "<redacted endpoint>"),
+            ("https://api.openai.com:notaport/v1", "<redacted endpoint>"),
+            ("http://[::1", "<redacted endpoint>"),
+            ("", ""),
+            (None, ""),
+        ],
+    )
+    def test_display_strips_userinfo(self, url, expected):
+        from openai_conversation import openai_endpoint_display
+
+        assert openai_endpoint_display(url) == expected
+
+    def test_display_of_unparseable_input_never_echoes_it_raw(self):
+        from openai_conversation import openai_endpoint_display
+
+        assert openai_endpoint_display("http://[::1") == "<redacted endpoint>"
+
+
+class TestOpenaiIsLoopbackEndpoint:
+    """Loopback endpoints get a non-secret local key, never a provider key."""
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://localhost:11434/v1",
+            "https://localhost:8000/v1",  # HTTPS loopback too
+            "http://127.0.0.1:8000/v1",
+            "https://127.1.2.3:9000/v1",  # all of 127.0.0.0/8
+            "http://[::1]:8080/v1",
+            "http://localhost.:8000/v1",
+            # IPv4-mapped IPv6: loopback under IPv4 semantics, so it
+            # must get the non-secret local key, not the real one.
+            "http://[::ffff:127.0.0.1]:8000/v1",
+            "https://[::ffff:127.0.0.1]:8000/v1",
+            "http://[::ffff:127.1.2.3]:9000/v1",
+            # Unspecified addresses reach the local host on Linux/macOS.
+            "http://0.0.0.0:8000/v1",
+            "https://0.0.0.0:8000/v1",
+            "https://[::]:8000/v1",
+        ],
+    )
+    def test_loopback_endpoints(self, url):
+        from openai_conversation import openai_is_loopback_endpoint
+
+        assert openai_is_loopback_endpoint(url) is True
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://api.openai.com/v1",
+            "https://api.x.ai/v1",
+            "http://192.168.1.5:8000/v1",  # LAN is not loopback
+            "http://127.attacker.example/v1",
+            "http://localhost.evil.example/v1",
+            "ftp://localhost/x",
+            "http://[::ffff:192.168.1.5]:8000/v1",  # mapped LAN host
+            "",
+            None,
+        ],
+    )
+    def test_non_loopback_endpoints(self, url):
+        from openai_conversation import openai_is_loopback_endpoint
+
+        assert openai_is_loopback_endpoint(url) is False
+
+
+class TestOpenaiLensResultValid:
+    """Full lens-result validation: a findings-less mapping is not coverage."""
+
+    @pytest.mark.parametrize(
+        "result",
+        [
+            {
+                "structured": {
+                    "findings": [
+                        {"file": "a.py", "line": 1, "severity": "Critical", "evidence": "x", "lens": "Security"}
+                    ],
+                    "scores": {"security": 80},
+                }
+            },
+            {"structured": {"findings": [], "scores": {}}},  # empty list: valid clean result
+            {  # JSON-string quirk
+                "structured": {
+                    "findings": '[{"file": "a.py", "line": 1, "severity": "Nit", "evidence": "x", "lens": "Quality"}]',
+                    "scores": {},
+                }
+            },
+            {"structured": {"findings": "[]", "scores": {}}},  # empty JSON string: clean
+            # Entries carrying merge's required keys with a known severity.
+            {
+                "structured": {
+                    "findings": [
+                        {
+                            "file": "a.py",
+                            "line": 1,
+                            "severity": "Major",
+                            "evidence": "e",
+                            "lens": "Functionality",
+                            "confidence": "HIGH",
+                            "fix": "f",
+                        }
+                    ],
+                    "scores": {},
+                }
+            },
+        ],
+    )
+    def test_valid_results(self, result):
+        from openai_conversation import openai_lens_result_valid
+
+        assert openai_lens_result_valid(result) is True
+
+    @pytest.mark.parametrize(
+        "result",
+        [
+            {"structured": {"scores": {"security": 80}}},  # no findings key: silent non-coverage if accepted
+            {"structured": {"findings": None, "scores": {}}},
+            {"structured": {}},
+            {"structured": None},
+            {},
+            None,
+            "not a result",
+            {"structured": {"findings": 42}},  # non-list non-string: malformed at dispatch, not a merge crash
+            {"structured": {"findings": {"a": 1}}},
+            # Strings that do not decode to a list: must fail HERE, at
+            # dispatch, so the model is recorded as failed -- reaching
+            # merge.yml's coercion would fail the whole target.
+            {"structured": {"findings": "not json at all"}},
+            {"structured": {"findings": "42"}},  # decodes to a scalar
+            {"structured": {"findings": '{"a": 1}'}},  # decodes to a mapping
+            # Malformed entries: must fail at dispatch, not at merge.
+            {"structured": {"findings": [42]}},  # non-dict entry
+            {"structured": {"findings": [{"file": "a.py", "line": 1}]}},  # missing severity/evidence/lens
+            # Missing lens: passes dedupe's key check but crashes
+            # compute_review_scores -- must fail HERE, at dispatch, so
+            # the model is recorded as failed, not the whole merge.
+            {"structured": {"findings": [{"file": "a.py", "line": 1, "severity": "Critical", "evidence": "x"}]}},
+            {  # unknown severity
+                "structured": {
+                    "findings": [{"file": "a.py", "line": 1, "severity": "critical", "evidence": "x"}]
+                }
+            },
+            {"structured": {"findings": '[42]'}},  # bad entry via JSON string
+            # Unknown or unhashable lens values: they match none of the
+            # per-lens score computations and would silently read as a
+            # clean 100 -- reject at dispatch so the model is recorded.
+            {  # wrong-case lens name
+                "structured": {
+                    "findings": [{"file": "a", "line": 1, "severity": "Minor", "evidence": "x", "lens": "security"}]
+                }
+            },
+            {
+                "structured": {
+                    "findings": [{"file": "a", "line": 1, "severity": "Minor", "evidence": "x", "lens": ["Security"]}]
+                }
+            },
+            {
+                "structured": {
+                    "findings": [
+                        {"file": "a", "line": 1, "severity": "Minor", "evidence": "x", "lens": {"lens": "Security"}}
+                    ]
+                }
+            },
+            # Unhashable severities must be REJECTED, not raise: an
+            # exception in the validator would abort the rescue path.
+            {"structured": {"findings": [{"file": "a", "line": 1, "severity": ["Critical"], "evidence": "x"}]}},
+            {"structured": {"findings": [{"file": "a", "line": 1, "severity": {"sev": "Critical"}, "evidence": "x"}]}},
+        ],
+    )
+    def test_invalid_results(self, result):
+        from openai_conversation import openai_lens_result_valid
+
+        assert openai_lens_result_valid(result) is False

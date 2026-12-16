@@ -18,9 +18,11 @@ writes into its pipeline_agent_calls entries:
                                   model variable per family today)
   verify, verify-continuity-audit -> verify
   explore                      -> explore
-An unknown label is ignored rather than guessed into a stage: a new
-dispatch label appearing here means a human decided which stage it
-belongs to, not that this plugin silently bucketed it as a lens.
+An unknown label is ignored for grouping but REPORTED in
+``unmapped_labels`` so a new dispatch label cannot silently vanish
+from the per-stage model list: the call sites print a warning, because
+a stage list that quietly omits a dispatched model is exactly the
+appearance-of-coverage problem this pipeline reviews for.
 
 Values are unique model names in first-occurrence (dispatch) order, one
 list per stage, so a stage that used more than one model (retries after
@@ -62,6 +64,27 @@ def models_by_stage(pipeline_agent_calls: list, target: str | None = None) -> di
     return result
 
 
+def unmapped_labels(pipeline_agent_calls: list, target: str | None = None) -> list[str]:
+    """Unique ``lens(model)`` strings for calls whose lens label has no stage mapping.
+
+    Reported (not silently dropped) so a new dispatch label surfaces in
+    the job output the first time it appears -- see the module docstring.
+    """
+    seen: list[str] = []
+    for call in pipeline_agent_calls or []:
+        if not isinstance(call, dict):
+            continue
+        if target and call.get("target") != target:
+            continue
+        label = str(call.get("lens") or "")
+        model = call.get("model")
+        if label and model and label not in _STAGE_BY_LENS:
+            entry = f"{label}({model})"
+            if entry not in seen:
+                seen.append(entry)
+    return seen
+
+
 _REQUIRED_ARGS = frozenset(("pipeline_agent_calls",))
 
 
@@ -86,6 +109,9 @@ class ActionModule(ActionBase):
 
         result["changed"] = False
         result["models_by_stage"] = models_by_stage(
+            self._task.args["pipeline_agent_calls"], self._task.args.get("target")
+        )
+        result["unmapped_labels"] = unmapped_labels(
             self._task.args["pipeline_agent_calls"], self._task.args.get("target")
         )
         return result

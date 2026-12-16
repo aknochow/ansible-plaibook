@@ -262,3 +262,117 @@ def test_all_refuted_group_still_keeps_the_highest_severity():
 def test_higher_severity_still_wins_among_non_refuted_findings():
     survivors = dedupe_findings([_finding("low", severity="Minor"), _finding("high", severity="Major")], SEVERITY_POINTS)
     assert [finding["description"] for finding in survivors] == ["high"]
+
+
+# --- multi-model title-key dedup (review_lens_models) ---
+
+def _multi_model_finding(**overrides):
+    base = {
+        "file": "auth.py", "line": 42, "severity": "Critical", "lens": "Security",
+        "evidence": "return True", "fix": "fail closed",
+        "description": "Token check missing", "model": "model-a",
+    }
+    base.update(overrides)
+    return base
+
+
+def test_title_key_keeps_different_issues_at_the_same_file_line():
+    # Union policy: same location, different description, two models --
+    # both must survive under title_in_key.
+    findings = [
+        _multi_model_finding(description="Token check missing", model="model-a"),
+        _multi_model_finding(description="Bypass returns success for empty token", model="model-b"),
+    ]
+    result = dedupe_findings(findings, SEVERITY_POINTS, title_in_key=True)
+    assert len(result) == 2
+    assert {f["model"] for f in result} == {"model-a", "model-b"}
+
+
+def test_title_key_collapses_same_issue_across_models_case_insensitively():
+    # Same normalised description, different wording case, different
+    # severity: collapses to one, keeping the higher severity.
+    findings = [
+        _multi_model_finding(file="query.py", line=15, severity="Major",
+                             description="Unbalanced braces", model="model-a"),
+        _multi_model_finding(file="query.py", line=15, severity="Minor",
+                             description="unbalanced  braces", model="model-b"),
+    ]
+    result = dedupe_findings(findings, SEVERITY_POINTS, title_in_key=True)
+    assert len(result) == 1
+    assert result[0]["severity"] == "Major"
+
+
+def test_title_key_skips_the_evidence_pass():
+    # Same file, same line, same evidence, DIFFERENT description: the
+    # evidence pass would collapse these; union must not.
+    findings = [
+        _multi_model_finding(description="Token check missing", model="model-a"),
+        _multi_model_finding(description="Bypass returns success for empty token", model="model-b"),
+    ]
+    result = dedupe_findings(findings, SEVERITY_POINTS, title_in_key=True)
+    assert len(result) == 2
+
+
+def test_title_key_uses_description_when_no_title_field():
+    # Lens schema findings carry description, not title; explore-pass
+    # findings may carry either. Both attribute names feed the key.
+    findings = [
+        _multi_model_finding(file="t.py", line=1, severity="Minor", title="Same issue", description="d1", model="model-a"),
+        _multi_model_finding(file="t.py", line=1, severity="Nit", title="same issue", description="d2", model="model-b"),
+    ]
+    result = dedupe_findings(findings, SEVERITY_POINTS, title_in_key=True)
+    assert len(result) == 1
+    assert result[0]["severity"] == "Minor"
+
+
+def test_title_key_unset_keeps_the_two_pass_behavior_byte_for_byte():
+    # The compatibility bar: title_in_key=False (review_lens_models
+    # unset) must behave exactly like the pre-multi-model call.
+    findings = [
+        _multi_model_finding(description="Token check missing", model="model-a"),
+        _multi_model_finding(description="Bypass returns success for empty token", model="model-b"),
+    ]
+    with_title_off = dedupe_findings(findings, SEVERITY_POINTS, title_in_key=False)
+    legacy_call = dedupe_findings(findings, SEVERITY_POINTS)
+    assert with_title_off == legacy_call
+    # And the evidence pass still collapses same-evidence findings here.
+    assert len(with_title_off) == 1
+
+
+def test_normalize_title_maps_every_missing_flavor_to_one_constant():
+    from dedupe_findings import _normalize_title
+
+    assert _normalize_title(None) == "no-title"
+    assert _normalize_title("") == "no-title"
+    assert _normalize_title("   ") == "no-title"
+    assert _normalize_title("  Missing  description ") == "missing description"
+    # null vs empty descriptions at the same file:line still merge.
+    findings = [
+        _multi_model_finding(file="t.py", line= 1, severity="Minor", description=None),
+        _multi_model_finding(file="t.py", line= 1, severity="Nit", description=""),
+    ]
+    assert len(dedupe_findings(findings, SEVERITY_POINTS, title_in_key=True)) == 1
+
+
+def test_title_key_tuple_boundaries_prevent_delimiter_collisions():
+    # The Major from the PR review round: a colon-joined key let
+    # (file="a:1", line=2, title="foo") and (file="a", line=1,
+    # title="2:foo") collide into "a:1:2:foo", silently dropping one.
+    # Tuple fields cannot run together; both distinct findings survive.
+    findings = [
+        _multi_model_finding(file="a:1", line=2, severity="Major", description="foo"),
+        _multi_model_finding(file="a", line=1, severity="Minor", description="2:foo"),
+    ]
+    result = dedupe_findings(findings, SEVERITY_POINTS, title_in_key=True)
+    assert len(result) == 2
+    assert {f["file"] for f in result} == {"a:1", "a"}
+
+
+def test_title_key_tuple_still_merges_true_duplicates_case_insensitively():
+    findings = [
+        _multi_model_finding(file="a:1", line=2, severity="Minor", description="Foo"),
+        _multi_model_finding(file="A:1", line=2, severity="Major", description="foo"),
+    ]
+    result = dedupe_findings(findings, SEVERITY_POINTS, title_in_key=True)
+    assert len(result) == 1
+    assert result[0]["severity"] == "Major"

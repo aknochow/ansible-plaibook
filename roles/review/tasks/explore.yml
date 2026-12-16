@@ -120,6 +120,9 @@
       compute_review_scores:
         findings: "{{ deduped_findings }}"
         severity_points: "{{ severity_points }}"
+        # Preserve merge.yml's forced NEEDS_CHANGES for a dispatch lens
+        # with no results from any model (incomplete coverage).
+        absent_lenses: "{{ review_absent_lenses | default([]) }}"
       register: explore_score_result
 
     - name: Store the recomputed verdict

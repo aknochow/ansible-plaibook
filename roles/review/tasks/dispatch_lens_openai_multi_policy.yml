@@ -1,0 +1,89 @@
+---
+# Per-entry endpoint/credential policy for the multi-model lens
+# dispatch: resolve the endpoint and API key for _multi_model_item into
+# no_log facts, then fail closed on any policy violation. Included from
+# TWO places:
+#   - lenses.yml's pre-dispatch validation pass, once per
+#     review_lens_models entry, so a bad LATER entry fails before any
+#     earlier model's paid calls run (and get thrown away);
+#   - dispatch_lens_openai_multi.yml per dispatch iteration, so the
+#     facts the dispatch consumes are exactly what was validated.
+
+# Resolve this model's endpoint and credential ONCE, as facts, so the
+# policy asserts below see exactly what the dispatch will send (an
+# include-vars expression would be evaluated twice and could drift).
+# Both set_facts are no_log: a set_fact echoes its ansible_facts back in
+# the task result, which reaches -v output and callback systems (AAP job
+# events, ARA) -- a base URL can carry credentials and the key IS one,
+# so neither may appear in clear text. The asserts after them check
+# only emptiness and print through openai_endpoint_display (redacted),
+# so no_log loses nothing.
+- name: "Multi-model: resolve {{ _multi_model_item }}'s endpoint"
+  no_log: true
+  ansible.builtin.set_fact:
+    _multi_entry_base_url: >-
+      {{ lookup('ansible.builtin.env', 'OPENAI_BASE_URL')
+         | default(lookup('ansible.builtin.env', 'ANSIBLE_OPENAI_BASE_URL'), true)
+         | default('https://api.x.ai/v1' if (_multi_model_item is match('(?i)^grok')) else 'https://api.openai.com/v1', true) }}
+
+- name: "Multi-model: resolve {{ _multi_model_item }}'s API key"
+  no_log: true
+  # Key selection keyed on the RESOLVED endpoint's host, via
+  # unit-tested filters. An xAI credential is only selected on
+  # api.x.ai (exact HTTPS hostname); a LOOPBACK endpoint never
+  # receives a real provider credential -- local routers and services
+  # must not be able to log or expose one -- instead it gets a
+  # non-secret local key (override with ANSIBLE_OPENAI_LOCAL_API_KEY if
+  # the local server needs a real one). Everything else uses the
+  # OpenAI chain.
+  ansible.builtin.set_fact:
+    _multi_entry_api_key: >-
+      {{ (
+           lookup('ansible.builtin.env', 'ANSIBLE_OPENAI_LOCAL_API_KEY')
+           | default('local-multi-model', true)
+         )
+         if (_multi_entry_base_url | openai_is_loopback_endpoint)
+         else (
+           (
+             lookup('ansible.builtin.env', 'XAI_API_KEY')
+             | default(lookup('ansible.builtin.env', 'GROK_API_KEY'), true)
+           )
+           if (_multi_entry_base_url | openai_is_xai_endpoint)
+           else (
+             lookup('ansible.builtin.env', 'OPENAI_API_KEY')
+             | default(lookup('ansible.builtin.env', 'ANSIBLE_OPENAI_API_KEY'), true)
+           )
+         ) }}
+
+# Fail closed BEFORE any credential is passed: HTTPS for non-loopback
+# endpoints, HTTP only for loopback (openai_endpoint_allows_credential,
+# unit-tested). A cleartext OPENAI_BASE_URL must be a configuration
+# error, not a silent key leak.
+- name: "Multi-model: refuse to send credentials to a cleartext non-loopback endpoint"
+  ansible.builtin.assert:
+    that:
+      - _multi_entry_base_url | openai_endpoint_allows_credential
+    fail_msg: >-
+      Refusing to send provider credentials to {{ _multi_entry_base_url | openai_endpoint_display }}:
+      multi-model dispatch requires HTTPS for non-loopback endpoints.
+      HTTP is only allowed for loopback hosts (a local router such as
+      Ollama or vLLM, which receive an automatic non-secret local key;
+      set ANSIBLE_OPENAI_LOCAL_API_KEY for a local server that needs a
+      real key of its own). Fix OPENAI_BASE_URL (or
+      ANSIBLE_OPENAI_BASE_URL) or the model list.
+
+# A non-loopback endpoint with NO credential would omit the key and let
+# aknochow.openai.chat fall back to its own environment -- which can
+# send the WRONG provider's key (e.g. OPENAI_API_KEY to api.x.ai).
+# Assert a key was actually resolved, naming the env var to set.
+- name: "Multi-model: refuse to dispatch without a credential for a non-loopback endpoint"
+  ansible.builtin.assert:
+    that:
+      - (_multi_entry_base_url | openai_is_loopback_endpoint) or (_multi_entry_api_key | length > 0)
+    fail_msg: >-
+      No API key resolved for {{ _multi_entry_base_url | openai_endpoint_display }}.
+      {% if _multi_entry_base_url | openai_is_xai_endpoint %}
+      Set XAI_API_KEY (or GROK_API_KEY) for the xAI endpoint.
+      {% else %}
+      Set OPENAI_API_KEY (or ANSIBLE_OPENAI_API_KEY) for this endpoint.
+      {% endif %}

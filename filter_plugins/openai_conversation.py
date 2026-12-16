@@ -10,11 +10,13 @@ loop.
 from __future__ import annotations
 
 import importlib.util
+import ipaddress
 import json
 import os
 import re
+import socket
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 _GPT56 = re.compile(r"^gpt-5\.6(?:$|-)")
 _GPT6_LUNA = re.compile(r"^gpt-6-luna(?:$|-)")
@@ -171,6 +173,221 @@ def openai_tool_calls_with_input(tool_calls: list) -> list:
         args = call.get("args") or {}
         wrapped.append(dict(call, input=_copy_model_value(args, untag_type, wrap)))
     return wrapped
+
+
+def openai_endpoint_display(base_url: str) -> str:
+    """The endpoint's scheme, host, and port only: safe to print.
+
+    For failure messages: an operator's OPENAI_BASE_URL may embed
+    credentials as userinfo (https://user:pass@host) or a token in the
+    path, and echoing the raw URL into a fail_msg would land them in
+    job output and CI logs. The PATH is deliberately omitted and
+    userinfo stripped; a URL with no hostname or an unparseable port
+    renders as a fixed placeholder rather than any raw text.
+    """
+    if not base_url:
+        return ""
+    try:
+        parsed = urlsplit(str(base_url).strip())
+    except ValueError:
+        return "<redacted endpoint>"
+    host = parsed.hostname or ""
+    if not host:
+        return "<redacted endpoint>"
+    try:
+        port = parsed.port
+    except ValueError:
+        # The port text itself is untrusted input; do not let the
+        # exception message echo it.
+        return "<redacted endpoint>"
+    return f"{parsed.scheme}://{host}" + (f":{port}" if port else "")
+
+
+def _hostname_is_loopback(host: str) -> bool:
+    """Local-host policy: 'localhost', a real loopback IP, or an unspecified address.
+
+    Unspecified (0.0.0.0, ::) is not technically loopback, but
+    connecting to either reaches the local host on Linux and macOS, so
+    the never-send-a-real-key-to-a-local-service policy applies to them
+    too. Everything else -- including a 127.-looking name that is not a
+    valid IP -- is not local.
+    """
+    host = (host or "").lower().rstrip(".")
+    if host == "localhost":
+        return True
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    # IPv4-mapped IPv6 (::ffff:127.0.0.1) is loopback only under IPv4
+    # semantics -- IPv6Address.is_loopback is true for ::1 alone, so an
+    # unmapped check would hand the REAL provider key to a local
+    # service reachable through its mapped form.
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped
+    return addr.is_loopback or addr.is_unspecified
+
+
+def openai_is_loopback_endpoint(base_url: str) -> bool:
+    """True for an HTTP(S) endpoint whose host is localhost or a loopback IP.
+
+    Multi-model dispatch sends a NON-SECRET local key to loopback
+    endpoints (see dispatch_lens_openai_multi.yml): a local router or
+    service must never receive, log, or expose the real OpenAI provider
+    credential. Both HTTP and HTTPS loopback endpoints qualify.
+    """
+    try:
+        parsed = urlsplit(str(base_url or "").strip())
+    except ValueError:
+        return False
+    if parsed.scheme.lower() not in ("http", "https"):
+        return False
+    return _hostname_is_loopback(parsed.hostname or "")
+
+
+def _is_noncanonical_ipv4(host: str) -> bool:
+    """A numeric IPv4 form the OS resolves but ipaddress rejects (127.1, 0x7f.1, 2130706433).
+
+    socket.inet_aton accepts the short/hex/octal forms an OS resolver
+    also accepts; ipaddress only accepts the canonical dotted-quad. A
+    form in that gap (e.g. 127.1, which resolves to 127.0.0.1) would
+    otherwise slip past the loopback policy and send a real provider
+    key to a local service. Such hosts fail the endpoint policy closed:
+    write the canonical form instead.
+    """
+    try:
+        socket.inet_aton(host)
+    except OSError:
+        return False
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return True
+    return False
+
+
+def openai_endpoint_allows_credential(base_url: str) -> bool:
+    """True when provider credentials may be sent to this endpoint.
+
+    Policy for the multi-model lens dispatch: HTTPS for any non-loopback
+    host; HTTP only for loopback (a local router such as Ollama or vLLM,
+    which receives an automatic non-secret local key -- see
+    ANSIBLE_OPENAI_LOCAL_API_KEY in dispatch_lens_openai_multi.yml). A
+    cleartext non-loopback endpoint fails closed -- the wrapper asserts
+    this before dispatch rather than silently sending the key. So does
+    a NONCANONICAL numeric IPv4 host (127.1, 0x7f.1, 2130706433): the
+    OS resolves them -- to loopback, typically -- so they must never
+    receive a real key under either branch; write the canonical form.
+    """
+    try:
+        parsed = urlsplit(str(base_url or "").strip())
+    except ValueError:
+        return False
+    host = parsed.hostname or ""
+    if _is_noncanonical_ipv4(host):
+        return False
+    if parsed.scheme.lower() == "https":
+        return True
+    if parsed.scheme.lower() != "http":
+        return False
+    if not host:
+        return False
+    return _hostname_is_loopback(host)
+
+
+# The lens-result validity check mirrors compute_review_scores.py's
+# required per-finding keys and value enums: severity_points (merge
+# time), the _finding_item schema, and these two sets must stay in sync
+# deliberately -- a finding outside the contract would otherwise pass
+# dispatch and either fail the whole target's merge or silently score
+# its lens 100 from zero matching findings.
+_LENS_SEVERITIES = frozenset(("Critical", "Major", "Minor", "Nit"))
+# The lens names compute_review_scores.LENSES (and the schema enum)
+# score against; an unknown lens matches none of them.
+_LENS_FINDING_LENSES = frozenset(("Functionality", "Security", "Quality"))
+_LENS_REQUIRED_FINDING_KEYS = frozenset(("file", "line", "severity", "evidence", "lens"))
+
+
+def _findings_list_valid(findings: object) -> bool:
+    """Every entry is a dict with merge's required keys and known severity and lens values."""
+    if not isinstance(findings, list):
+        return False
+    for finding in findings:
+        if not isinstance(finding, dict):
+            return False
+        if not _LENS_REQUIRED_FINDING_KEYS.issubset(finding):
+            return False
+        severity = finding["severity"]
+        # isinstance first: an unhashable severity (list, mapping) raises
+        # TypeError in the set-membership test, and an exception here
+        # would abort the rescue/salvage path instead of recording this
+        # one model as failed.
+        if not isinstance(severity, str) or severity not in _LENS_SEVERITIES:
+            return False
+        # Same reasoning for lens: an unknown or unhashable lens value
+        # matches none of the per-lens score computations, silently
+        # reading as a clean 100 instead of this model's failure.
+        lens = finding["lens"]
+        if not isinstance(lens, str) or lens not in _LENS_FINDING_LENSES:
+            return False
+    return True
+
+
+def openai_lens_result_valid(result: object) -> bool:
+    """True when a raw lens result carries the structured findings it promised.
+
+    The dispatch gates use this instead of testing ``structured`` alone:
+    a mapping without a ``findings`` key (or a null one) would otherwise
+    pass, be accumulated as coverage, and merge as zero findings --
+    silent non-coverage. ``findings`` must be a list (the schema shape)
+    or a JSON-encoded STRING -- and the string must actually decode to
+    a list. Every ENTRY must then be dict-carrying the full per-finding
+    contract (file, line, severity, evidence, lens -- see
+    compute_review_scores.py and dedupe_findings.py) with a severity in
+    the schema's enum, so malformed entries enter the per-model rescue
+    path here instead of failing the whole target's merge. An empty list is a valid clean result.
+    """
+    if not isinstance(result, dict):
+        return False
+    structured = result.get("structured")
+    if not isinstance(structured, dict):
+        return False
+    findings = structured.get("findings")
+    if findings is None:
+        return False
+    if isinstance(findings, str):
+        try:
+            findings = json.loads(findings)
+        except (json.JSONDecodeError, ValueError):
+            return False
+    return _findings_list_valid(findings)
+
+
+def openai_is_xai_endpoint(base_url: str) -> bool:
+    """True only for an HTTPS URL whose actual host is exactly api.x.ai.
+
+    Credential-boundary check for the multi-model lens dispatch: a
+    prefix regex also matches attacker lookalikes
+    (https://api.x.ai.attacker.example) and is fooled by userinfo
+    (https://api.x.ai@evil.example, whose host is evil.example), so the
+    xAI key is only selected on the parsed hostname -- and only over
+    HTTPS, so http://api.x.ai never sends the key in cleartext.
+    urlsplit's ``hostname`` lowercases and strips userinfo, port, and
+    path.
+    """
+    try:
+        parsed = urlsplit(str(base_url or "").strip())
+    except ValueError:
+        return False
+    host = parsed.hostname
+    if host:
+        # A single terminal dot is a legal FQDN marker and DNS-equivalent:
+        # https://api.x.ai./v1 IS api.x.ai. Strip exactly one trailing
+        # dot (a double dot is malformed input, not a name to guess
+        # about) so the credential chain is never silently selected the
+        # wrong way around a formatting difference.
+        host = host[:-1] if host.endswith(".") else host
+    return parsed.scheme.lower() == "https" and bool(host) and host.lower() == "api.x.ai"
 
 
 def openai_lens_reasoning_effort(model: str, configured: str = "") -> str:
@@ -425,6 +642,11 @@ class FilterModule:
             "openai_tool_reasoning_effort": openai_tool_reasoning_effort,
             "openai_instruction_role": openai_instruction_role,
             "openai_reasoning_tokens": openai_reasoning_tokens,
+            "openai_is_xai_endpoint": openai_is_xai_endpoint,
+            "openai_endpoint_allows_credential": openai_endpoint_allows_credential,
+            "openai_endpoint_display": openai_endpoint_display,
+            "openai_is_loopback_endpoint": openai_is_loopback_endpoint,
+            "openai_lens_result_valid": openai_lens_result_valid,
             "xai_stop_reason": xai_stop_reason,
             "xai_lens_needs_transport_retry": xai_lens_needs_transport_retry,
             "xai_provider_error_message": xai_provider_error_message,
