@@ -3008,3 +3008,23 @@ def test_format_pretty_names_the_failed_lens_per_model():
         "lens model failures (grok-4.7 (review lens), gpt-6-luna (both lenses)): "
         "findings from the failed lens(es) are absent" in text
     )
+
+
+def test_progress_lens_family_parser_matches_both_labels():
+    # The task name changed from agent_family= to review_agent_family=
+    # when the review pipeline split its family var; the spinner's
+    # detail parser must recognize BOTH so old and new playbook output
+    # render provider detail (a PR review caught the stale regex).
+    from plaibook.progress import detail_for_task
+
+    old_label = detail_for_task(
+        "Dispatch lenses via provider-native module (agent_family=openai)"
+    )
+    new_label = detail_for_task(
+        "Dispatch lenses via provider-native module (review_agent_family=openai)"
+    )
+    assert old_label == "security + review (openai)"
+    assert new_label == "security + review (openai)"
+    assert detail_for_task(
+        "Dispatch lenses via provider-native module (review_agent_family=claude_cli)"
+    ) == "security + review (claude_cli)"
