@@ -34,8 +34,24 @@
     # persisted report.
     - name: Check the requested path for traversal attempts
       ansible.builtin.set_fact:
+        # Model tool-call input is untrusted: a wrong-typed argument
+        # (e.g. a JSON object where the schema asks for a string) must
+        # reject the call as a tool error, not crash task finalization.
+        # The `or` chain short-circuits, so later operands only ever
+        # see values of the checked type.
         _explore_read_path_rejected: >-
-          {{ ('..' in tool_call.input.path.split('/')) or tool_call.input.path.startswith('/') }}
+          {{ (tool_call.input is not mapping)
+             or (tool_call.input.path is not string)
+             or (tool_call.input.path | length == 0)
+             or (tool_call.input.path | length > 1024)
+             or ('..' in tool_call.input.path.split('/'))
+             or tool_call.input.path.startswith('/') }}
+        _explore_read_rejection_reason: >-
+          {{ 'tool input must be a mapping with a nonempty string "path"'
+             if (tool_call.input is not mapping or tool_call.input.path is not string or tool_call.input.path | length == 0)
+             else 'the "path" argument exceeds 1024 characters'
+             if tool_call.input.path | length > 1024
+             else 'path must stay within the repo root -- no .. segments or leading / allowed' }}
 
     # The lexical check above can't catch a symlink INSIDE the repo
     # pointing OUTSIDE it -- resolve both the requested path and
@@ -122,7 +138,7 @@
           {{ explore_tool_results + [{
                'type': 'tool_result',
                'tool_use_id': tool_call.id,
-               'content': "ERROR: path must stay within the repo root -- no .. segments or leading / allowed",
+               'content': "ERROR: " + (_explore_read_rejection_reason | default('path must stay within the repo root -- no .. segments or leading / allowed')),
                'is_error': true
              }] }}
       when: _explore_read_path_rejected
@@ -148,11 +164,31 @@
     # above, applied here too. `default('.', true)` (not the two-arg
     # form) treats any falsy value, including an explicit empty
     # string, as "not provided": grep given an empty-string path reads
-    # stdin and hangs rather than erroring.
-    - name: Check the requested path for traversal attempts
+    # stdin and hangs rather than erroring. A wrong-typed argument
+    # (e.g. a JSON object where the schema asks for a string) falls
+    # into the same rejection: it is rejected as a tool error here
+    # instead of crashing the subprocess argv below.
+    - name: Check the search tool input before it reaches a subprocess
       ansible.builtin.set_fact:
+        # Same short-circuit ordering as read_file: later operands only
+        # see values of the checked type.
         _explore_search_path_rejected: >-
-          {{ ('..' in _explore_search_input_path.split('/')) or _explore_search_input_path.startswith('/') }}
+          {{ (tool_call.input is not mapping)
+             or (tool_call.input.pattern is not string)
+             or (tool_call.input.pattern | length == 0)
+             or (tool_call.input.pattern | length > 512)
+             or (_explore_search_input_path is not string)
+             or (_explore_search_input_path | length > 1024)
+             or ('..' in _explore_search_input_path.split('/'))
+             or _explore_search_input_path.startswith('/') }}
+        _explore_search_rejection_reason: >-
+          {{ 'tool input must be a mapping with a nonempty string "pattern"'
+             if (tool_call.input is not mapping or tool_call.input.pattern is not string or tool_call.input.pattern | length == 0)
+             else 'the "pattern" argument exceeds 512 characters'
+             if tool_call.input.pattern | length > 512
+             else 'the "path" argument must be a string of at most 1024 characters'
+             if (_explore_search_input_path is not string or _explore_search_input_path | length > 1024)
+             else 'path must stay within the repo root -- no .. segments or leading / allowed' }}
       vars:
         _explore_search_input_path: "{{ tool_call.input.path | default('.', true) }}"
 
@@ -279,7 +315,7 @@
           {{ explore_tool_results + [{
                'type': 'tool_result',
                'tool_use_id': tool_call.id,
-               'content': "ERROR: path must stay within the repo root -- no .. segments or leading / allowed",
+               'content': "ERROR: " + (_explore_search_rejection_reason | default('path must stay within the repo root -- no .. segments or leading / allowed')),
                'is_error': true
              }] }}
       when: _explore_search_path_rejected
@@ -327,8 +363,26 @@
     # needs the same defense against a path escaping review_repo_path.
     - name: Check the requested path for traversal attempts
       ansible.builtin.set_fact:
+        # Same type guard as read_file's block: a wrong-typed argument
+        # rejects the call as a tool error instead of crashing task
+        # finalization downstream (the `line` argument is interpolated
+        # into the plugin call, so it is type-checked here too).
         _explore_trace_path_rejected: >-
-          {{ ('..' in tool_call.input.path.split('/')) or tool_call.input.path.startswith('/') }}
+          {{ (tool_call.input is not mapping)
+             or (tool_call.input.path is not string)
+             or (tool_call.input.path | length == 0)
+             or (tool_call.input.path | length > 1024)
+             or (tool_call.input.line | string | trim) is not match('^[0-9]{1,7}$')
+             or ('..' in tool_call.input.path.split('/'))
+             or tool_call.input.path.startswith('/') }}
+        _explore_trace_rejection_reason: >-
+          {{ 'tool input must be a mapping with a nonempty string "path" and a numeric "line"'
+             if (tool_call.input is not mapping or tool_call.input.path is not string or tool_call.input.path | length == 0)
+             else 'the "path" argument exceeds 1024 characters'
+             if tool_call.input.path | length > 1024
+             else 'the "line" argument must be a line number (digits only, at most 7)'
+             if (tool_call.input.line | string | trim) is not match('^[0-9]{1,7}$')
+             else 'path must stay within the repo root -- no .. segments or leading / allowed' }}
 
     - name: Resolve the requested path's real target
       ansible.builtin.command:
@@ -397,7 +451,7 @@
           {{ explore_tool_results + [{
                'type': 'tool_result',
                'tool_use_id': tool_call.id,
-               'content': "ERROR: path must stay within the repo root -- no .. segments or leading / allowed",
+               'content': "ERROR: " + (_explore_trace_rejection_reason | default('path must stay within the repo root -- no .. segments or leading / allowed')),
                'is_error': true
              }] }}
       when: _explore_trace_path_rejected

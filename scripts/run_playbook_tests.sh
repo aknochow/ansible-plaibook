@@ -48,6 +48,7 @@ PLAYBOOKS=(
   "tests/test_clone_transient_retry.yml"
   "tests/test_commit_range.yml"
   "tests/test_continuity_audit_other_family.yml"
+  "tests/test_explore_bad_tool_args.yml"
   "tests/test_explore_tool_limit.yml"
   "tests/test_guardian_cache.yml"
   "tests/test_guardian_not_installed.yml"
