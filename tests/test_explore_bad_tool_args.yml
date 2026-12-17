@@ -33,97 +33,111 @@
         prefix: "explore-bad-args-test-"
       register: _test_repo
 
-    - name: Seed a file in the throwaway repo
-      ansible.builtin.copy:
-        dest: "{{ _test_repo.path }}/sample.py"
-        content: |
-          def main():
-              return "unique_marker_zzz"
+    # block/always so a failed assertion mid-fixture cannot leak the
+    # throwaway directory: always runs even when the block fails.
+    - name: Run the fixture tasks and always clean up the throwaway repo
+      block:
+        - name: Seed a file in the throwaway repo
+          ansible.builtin.copy:
+            dest: "{{ _test_repo.path }}/sample.py"
+            content: |
+              def main():
+                  return "unique_marker_zzz"
 
-    - name: Configure review_repo_path
-      ansible.builtin.set_fact:
-        review_repo_path: "{{ _test_repo.path }}"
-        explore_tool_results: []
+        - name: Configure review_repo_path
+          ansible.builtin.set_fact:
+            review_repo_path: "{{ _test_repo.path }}"
+            explore_tool_results: []
 
-    # ------------------------------------------------------------------
-    # Scenario 1: wrong-typed and invalid tool arguments must be rejected
-    # as is_error tool results, never crash task finalization.
-    # ------------------------------------------------------------------
-    - name: Dispatch fabricated (badly typed) tool calls
-      ansible.builtin.include_tasks:
-        file: "{{ playbook_dir }}/../roles/review/tasks/dispatch_explore_tool.yml"
-      loop:
-        - {id: "b1", name: "read_file", input: {path: {not: "a-string"}}}
-        - {id: "b2", name: "read_file", input: {path: 123}}
-        - {id: "b3", name: "read_file", input: {path: ""}}
-        - {id: "b4", name: "read_file", input: {path: "../outside.txt"}}
-        - {id: "b5", name: "read_file", input: {path: "/etc/passwd"}}
-        - {id: "b6", name: "search", input: {pattern: {regex: "x"}}}
-        - {id: "b7", name: "search", input: {pattern: ""}}
-        - {id: "b8", name: "search", input: {pattern: "ok", path: {not: "a-string"}}}
-        - {id: "b9", name: "trace_reachability", input: {path: {not: "a-string"}, line: "1"}}
-        - {id: "b10", name: "trace_reachability", input: {path: "sample.py", line: "not-a-number"}}
-        - {id: "b11", name: "trace_reachability", input: {path: "sample.py", line: "1", extra: "ignored-ok"}}
-      loop_control:
-        loop_var: tool_call
-        label: "{{ tool_call.id }}"
+        # ---------------------------------------------------------------
+        # Scenario 1: wrong-typed and invalid tool arguments must be rejected
+        # as is_error tool results, never crash task finalization.
+        # ---------------------------------------------------------------
+        - name: Dispatch fabricated (badly typed) tool calls
+          ansible.builtin.include_tasks:
+            file: "{{ playbook_dir }}/../roles/review/tasks/dispatch_explore_tool.yml"
+          loop:
+            - {id: "b1", name: "read_file", input: {path: {not: "a-string"}}}
+            - {id: "b2", name: "read_file", input: {path: 123}}
+            - {id: "b3", name: "read_file", input: {path: ""}}
+            - {id: "b4", name: "read_file", input: {path: "../outside.txt"}}
+            - {id: "b5", name: "read_file", input: {path: "/etc/passwd"}}
+            - {id: "b6", name: "search", input: {pattern: {regex: "x"}}}
+            - {id: "b7", name: "search", input: {pattern: ""}}
+            - {id: "b8", name: "search", input: {pattern: "ok", path: {not: "a-string"}}}
+            - {id: "b9", name: "trace_reachability", input: {path: {not: "a-string"}, line: "1"}}
+            - {id: "b10", name: "trace_reachability", input: {path: "sample.py", line: "not-a-number"}}
+            - {id: "b11", name: "trace_reachability", input: {path: "sample.py", line: "1", extra: "ignored-ok"}}
+            - {id: "b12", name: "read_file", input: {path: "bad\0file"}}
+            - {id: "b13", name: "search", input: {pattern: "bad\0pattern"}}
+            - {id: "b14", name: "search", input: {pattern: "ok", path: "bad\0path"}}
+            - {id: "b15", name: "trace_reachability", input: {path: "bad\0file.py", line: "1"}}
+          loop_control:
+            loop_var: tool_call
+            label: "{{ tool_call.id }}"
 
-    - name: Show collected results
-      ansible.builtin.debug:
-        var: explore_tool_results
+        - name: Show collected results
+          ansible.builtin.debug:
+            var: explore_tool_results
 
-    - name: Assert every fabricated call produced an is_error tool result
-      ansible.builtin.assert:
-        that:
-          - explore_tool_results | length == 11
-        fail_msg: "expected 11 tool results, got {{ explore_tool_results | length }}"
+        - name: Assert every fabricated call produced an is_error tool result
+          ansible.builtin.assert:
+            that:
+              - explore_tool_results | length == 15
+            fail_msg: "expected 15 tool results, got {{ explore_tool_results | length }}"
 
-    - name: Assert the ten rejected calls carry is_error and every result is keyed
-      ansible.builtin.assert:
-        that:
-          - >-
-            explore_tool_results | selectattr('is_error', 'defined') |
-            selectattr('is_error', 'equalto', true) | list | length == 10
-          - >-
-            explore_tool_results | map(attribute='tool_use_id') | list is
-            contains(item)
-        fail_msg: "tool_result for {{ item }} is missing or not an error"
-      loop: ["b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8", "b9", "b10"]
+        - name: Assert the fourteen rejected calls carry is_error and every result is keyed
+          ansible.builtin.assert:
+            that:
+              - >-
+                explore_tool_results | selectattr('is_error', 'defined') |
+                selectattr('is_error', 'equalto', true) | list | length == 14
+              - >-
+                explore_tool_results | map(attribute='tool_use_id') | list is
+                contains(item)
+            fail_msg: "tool_result for {{ item }} is missing or not an error"
+          loop: ["b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8", "b9", "b10", "b12", "b13", "b14", "b15"]
 
-    # b11 is a well-formed call: it must NOT be rejected as a type error.
-    # sample.py is valid Python, so trace_reachability may return a real
-    # trace or a plugin-level is_error result -- either is fine, as long as
-    # it is not the input-validation rejection.
-    - name: Assert the well-formed call was not type-rejected
-      ansible.builtin.assert:
-        that:
-          - >-
-            (explore_tool_results | selectattr('tool_use_id', 'equalto', 'b11') | first).content
-            is not search('tool input must be a mapping')
-        fail_msg: "well-formed trace_reachability call was rejected as a tool-input error"
+        # b11 is a well-formed call: it must NOT be rejected as a type error.
+        # sample.py is valid Python, so trace_reachability may return a real
+        # trace or a plugin-level is_error result -- either is fine, as long as
+        # it is not the input-validation rejection.
+        - name: Assert the well-formed call was not type-rejected
+          ansible.builtin.assert:
+            that:
+              - >-
+                (explore_tool_results | selectattr('tool_use_id', 'equalto', 'b11') | first).content
+                is not search('tool input must be a mapping')
+            fail_msg: "well-formed trace_reachability call was rejected as a tool-input error"
 
-    # ------------------------------------------------------------------
-    # Scenario 2: a valid search call still executes after the guard.
-    # ------------------------------------------------------------------
-    - name: Reset collected results
-      ansible.builtin.set_fact:
-        explore_tool_results: []
+        # ---------------------------------------------------------------
+        # Scenario 2: a valid search call still executes after the guard.
+        # ---------------------------------------------------------------
+        - name: Reset collected results
+          ansible.builtin.set_fact:
+            explore_tool_results: []
 
-    - name: Dispatch a valid search call
-      ansible.builtin.include_tasks:
-        file: "{{ playbook_dir }}/../roles/review/tasks/dispatch_explore_tool.yml"
-      loop:
-        - {id: "g1", name: "search", input: {pattern: "unique_marker_zzz", path: "."}}
-      loop_control:
-        loop_var: tool_call
-        label: "{{ tool_call.id }}"
+        - name: Dispatch a valid search call
+          ansible.builtin.include_tasks:
+            file: "{{ playbook_dir }}/../roles/review/tasks/dispatch_explore_tool.yml"
+          loop:
+            - {id: "g1", name: "search", input: {pattern: "unique_marker_zzz", path: "."}}
+          loop_control:
+            loop_var: tool_call
+            label: "{{ tool_call.id }}"
 
-    - name: Assert the valid search executed and matched
-      ansible.builtin.assert:
-        that:
-          - explore_tool_results | length == 1
-          - explore_tool_results[0].tool_use_id == "g1"
-          - explore_tool_results[0].is_error | default(false) | bool == false
-          - "'unique_marker_zzz' in explore_tool_results[0].content"
-        fail_msg: >-
-          Valid search call did not execute as expected: {{ explore_tool_results }}
+        - name: Assert the valid search executed and matched
+          ansible.builtin.assert:
+            that:
+              - explore_tool_results | length == 1
+              - explore_tool_results[0].tool_use_id == "g1"
+              - explore_tool_results[0].is_error | default(false) | bool == false
+              - "'unique_marker_zzz' in explore_tool_results[0].content"
+            fail_msg: >-
+              Valid search call did not execute as expected: {{ explore_tool_results }}
+
+      always:
+        - name: Remove the throwaway repo
+          ansible.builtin.file:
+            path: "{{ _test_repo.path }}"
+            state: absent
