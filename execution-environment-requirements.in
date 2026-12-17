@@ -17,7 +17,7 @@ grpcio==1.86.0
 protobuf==7.37.0
 kubernetes==37.0.3
 requests-oauthlib==2.0.0
-jsonpatch==1.48
+jsonpatch==1.49
 msgpack==1.2.4
 setuptools==84.2.1
 urllib3==2.8.0
