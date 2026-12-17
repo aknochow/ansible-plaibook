@@ -1,10 +1,10 @@
 ---
-# Claude-via-CLI lens dispatch (agent_family: claude_cli). Uses
+# Claude-via-CLI lens dispatch (review_agent_family: claude_cli). Uses
 # aknochow.claude.agent, backed by the claude-agent-sdk Python package
 # (the same library that powers the `claude` CLI), instead of
 # dispatch_lens_claude.yml's raw Messages API call -- calls draw on a
 # claude.ai Pro/Max subscription's own OAuth session rather than
-# per-token API credits. This is the whole point of agent_family=
+# per-token API credits. This is the whole point of review_agent_family=
 # claude_cli: a working review run that doesn't spend API budget.
 #
 # Sets security_result/review_result in the SAME normalized shape
@@ -41,13 +41,13 @@
 # total_input_tokens alone (Gemini's dispatch has no equivalent split:
 # it has no request-side caching control, so its own input-token total
 # already includes everything -- comparing raw total_input_tokens
-# across agent_family values is not apples to apples).
+# across review_agent_family values is not apples to apples).
 #
 # No retry-on-malformed-output loop here, same as Gemini's dispatch:
 # output_format is native schema enforcement (a forced StructuredOutput
 # tool call the SDK itself parses), not best-effort text parsing on
 # this module's side -- see agent.py's own output_format docs. lenses.yml
-# only runs its retry_lens_dispatch.yml loop for agent_family == 'claude'
+# only runs its retry_lens_dispatch.yml loop for review_agent_family == 'claude'
 # (that file is hardcoded to aknochow.claude.message, the raw Messages
 # API); every other family, this one included, is marked valid directly
 # once its own assert below passes. What CAN happen here -- confirmed by
@@ -91,7 +91,7 @@
     that:
       - review_claude_cli_cwd | default('', true) | length > 0
     fail_msg: >-
-      agent_family claude_cli has no controller-side checkout to run in:
+      review_agent_family claude_cli has no controller-side checkout to run in:
       a sandboxed branch review clones only inside the sandbox. Run this
       branch review with an API provider, or without the sandbox.
     quiet: true
@@ -238,7 +238,7 @@
     that:
       - _claude_cli_security_raw.structured is defined
     fail_msg: >-
-      Security lens (agent_family=claude_cli) produced no .structured
+      Security lens (review_agent_family=claude_cli) produced no .structured
       output despite output_format being set -- Claude declined the
       structured-output tool call even after its internal retry turn
       (stop_reason={{ _claude_cli_security_raw.stop_reason | default('unknown') }}).
@@ -250,7 +250,7 @@
     that:
       - _claude_cli_review_raw.structured is defined
     fail_msg: >-
-      Review lens (agent_family=claude_cli) produced no .structured
+      Review lens (review_agent_family=claude_cli) produced no .structured
       output despite output_format being set -- Claude declined the
       structured-output tool call even after its internal retry turn
       (stop_reason={{ _claude_cli_review_raw.stop_reason | default('unknown') }}).

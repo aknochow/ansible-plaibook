@@ -20,21 +20,21 @@
       ansible.builtin.set_fact:
         explore_dispatch_valid: false
 
-    # dispatch_lens_{{ agent_family }}.yml's own idiom (tasks/lenses.yml)
+    # dispatch_lens_{{ review_agent_family }}.yml's own idiom (tasks/lenses.yml)
     # -- see dispatch_explore_turn_attempt_gemini.yml's header for why a
     # multi-turn tool-calling loop needs its own provider-native file
     # rather than the single generic aknochow.claude.message call this
-    # replaced. A missing dispatch_explore_turn_attempt_<agent_family>.yml
-    # (e.g. agent_family=qwen) fails loudly here with Ansible's own
+    # replaced. A missing dispatch_explore_turn_attempt_<review_agent_family>.yml
+    # (e.g. review_agent_family=qwen) fails loudly here with Ansible's own
     # "could not find included file" rather than silently falling
     # through to Claude -- the same guarantee lenses.yml already gives.
     - name: "Call the provider dispatch with the current conversation, attempt 1, explore turn {{ explore_turn_count }}"
-      ansible.builtin.include_tasks: "dispatch_explore_turn_attempt_{{ agent_family }}.yml"
+      ansible.builtin.include_tasks: "dispatch_explore_turn_attempt_{{ review_agent_family }}.yml"
       vars:
         explore_attempt_number: 1
 
     - name: Retry this turn's dispatch if attempt 1's structured output was invalid
-      ansible.builtin.include_tasks: "dispatch_explore_turn_attempt_{{ agent_family }}.yml"
+      ansible.builtin.include_tasks: "dispatch_explore_turn_attempt_{{ review_agent_family }}.yml"
       loop: "{{ range(2, review_structured_output_max_attempts | int + 1) | list }}"
       loop_control:
         loop_var: explore_attempt_number
@@ -47,7 +47,7 @@
         - (_xai_explore_provider_error | default('')) | length > 0
       ansible.builtin.fail:
         msg: >-
-          Explore agent ({{ review_explore_xai_model }}, agent_family=xai) provider
+          Explore agent ({{ review_explore_xai_model }}, review_agent_family=xai) provider
           error on turn {{ explore_turn_count }} after
           {{ review_structured_output_max_attempts }} attempt(s):
           {{ _xai_explore_provider_error }}
@@ -58,10 +58,10 @@
           - explore_dispatch_valid
         fail_msg: >-
           Explore agent
-          ({{ review_explore_model if agent_family == 'claude'
-          else (review_explore_claude_cli_model if review_explore_claude_cli_model is string else '(CLI default)') if agent_family == 'claude_cli'
-          else review_explore_xai_model if agent_family == 'xai'
-          else review_explore_openai_model if agent_family == 'openai'
+          ({{ review_explore_model if review_agent_family == 'claude'
+          else (review_explore_claude_cli_model if review_explore_claude_cli_model is string else '(CLI default)') if review_agent_family == 'claude_cli'
+          else review_explore_xai_model if review_agent_family == 'xai'
+          else review_explore_openai_model if review_agent_family == 'openai'
           else review_explore_gemini_model }})
           produced invalid or incomplete structured output on turn {{ explore_turn_count }}
           after {{ review_structured_output_max_attempts }} attempt(s).

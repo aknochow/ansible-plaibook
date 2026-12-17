@@ -5,14 +5,14 @@
 - name: Record the effort this run sends to the provider
   ansible.builtin.set_fact:
     review_run_effort: >-
-      {%- if agent_family == 'openai' -%}
+      {%- if review_agent_family == 'openai' -%}
       {{ (review_openai_model | openai_lens_reasoning_effort(review_openai_lens_reasoning_effort))
          | review_effort_label(review_explore_openai_model | openai_tool_reasoning_effort) }}
-      {%- elif agent_family == 'xai' -%}
+      {%- elif review_agent_family == 'xai' -%}
       {{ review_xai_lens_reasoning_effort }}
-      {%- elif agent_family == 'gemini' -%}
+      {%- elif review_agent_family == 'gemini' -%}
       {{ review_gemini_thinking_level }}
-      {%- elif agent_family == 'claude_cli' -%}
+      {%- elif review_agent_family == 'claude_cli' -%}
       {{ review_claude_cli_effort }}
       {%- endif -%}
 
@@ -139,7 +139,7 @@
   when: review_multi_model_dispatch | bool
   ansible.builtin.assert:
     that:
-      - agent_family == 'openai'
+      - review_agent_family == 'openai'
       # A scalar string would loop over its characters, and a mapping
       # over its KEYS -- either way dispatching nonsense as model ids
       # against the live provider. reject('string') below only works on
@@ -158,7 +158,7 @@
       - (review_lens_models | map('trim') | list) == (review_lens_models | list)
     fail_msg: >-
       review_lens_models must be a list of model id strings for
-      agent_family=openai (got agent_family='{{ agent_family }}',
+      review_agent_family=openai (got review_agent_family='{{ review_agent_family }}',
       review_lens_models={{ review_lens_models | to_json }}). Unset
       review_lens_models to use the family's single-model dispatch.
     success_msg: "Multi-model lens dispatch is supported for this family."
@@ -239,7 +239,7 @@
       Details: {{ review_lens_model_failures | to_json }}. Recorded as
       lens_model_failures in summary.json and last_run.json.
 
-# Dispatch both lenses via the provider-native module for agent_family
+# Dispatch both lenses via the provider-native module for review_agent_family
 # (claude | claude_cli | gemini | openai | xai | qwen; qwen not implemented yet).
 # There is no allowlist here. include_tasks loads dispatch_lens_<family>.yml.
 # Mirrors
@@ -249,21 +249,21 @@
 # AGENTS.md) that ends by setting security_result/review_result in the
 # SAME normalized shape: .structured.{findings,scores}, .resolved_model,
 # .usage_normalized.
-- name: "Dispatch lenses via provider-native module (agent_family={{ agent_family }})"
+- name: "Dispatch lenses via provider-native module (review_agent_family={{ review_agent_family }})"
   when: not (review_multi_model_dispatch | bool)
-  ansible.builtin.include_tasks: "dispatch_lens_{{ agent_family }}.yml"
+  ansible.builtin.include_tasks: "dispatch_lens_{{ review_agent_family }}.yml"
 
 # Claude retries malformed forced-tool JSON here (validate_lens_dispatch
 # + retry_lens_dispatch). Gemini/OpenAI/xAI schema-validate in their own dispatch files.
 - name: Mark non-Claude lens dispatch valid directly (already schema-validated)
-  when: agent_family != 'claude'
+  when: review_agent_family != 'claude'
   ansible.builtin.set_fact:
     security_lens_valid: true
     review_lens_valid: true
 
 # Reset per-lens validity flags; facts persist across review_targets loop iterations.
 - name: Reset per-lens validity flags for this iteration
-  when: agent_family == 'claude'
+  when: review_agent_family == 'claude'
   ansible.builtin.set_fact:
     security_lens_valid: false
     review_lens_valid: false
@@ -272,7 +272,7 @@
 # Sequential retries only on malformed first attempt.
 # See validate_lens_dispatch.yml for "valid" criteria; retry_lens_dispatch.yml for retry logic.
 - name: Validate the Security lens's first-attempt structured output
-  when: agent_family == 'claude'
+  when: review_agent_family == 'claude'
   ansible.builtin.include_tasks: validate_lens_dispatch.yml
   vars:
     lens_label: "Security"
@@ -281,7 +281,7 @@
     lens_valid_var: "security_lens_valid"
 
 - name: Validate the Review lens's first-attempt structured output
-  when: agent_family == 'claude'
+  when: review_agent_family == 'claude'
   ansible.builtin.include_tasks: validate_lens_dispatch.yml
   vars:
     lens_label: "Review"
@@ -302,7 +302,7 @@
     lens_valid_var: "security_lens_valid"
     lens_system_prompt: "{{ security_system_prompt }}"
     lens_schema: "{{ security_findings_schema }}"
-  when: agent_family == 'claude' and not security_lens_valid
+  when: review_agent_family == 'claude' and not security_lens_valid
 
 - name: Retry the Review lens's dispatch if its structured output was invalid
   ansible.builtin.include_tasks: retry_lens_dispatch.yml
@@ -315,7 +315,7 @@
     lens_valid_var: "review_lens_valid"
     lens_system_prompt: "{{ review_system_prompt }}"
     lens_schema: "{{ review_findings_schema }}"
-  when: agent_family == 'claude' and not review_lens_valid
+  when: review_agent_family == 'claude' and not review_lens_valid
 
 - name: Fail loudly if the Security lens never produced valid structured output
   when: not (review_multi_model_dispatch | bool)
@@ -323,7 +323,7 @@
     that:
       - security_lens_valid
     fail_msg: >-
-      Security lens ({{ review_agent_model }}, agent_family={{ agent_family }}) failed to
+      Security lens ({{ review_agent_model }}, review_agent_family={{ review_agent_family }}) failed to
       produce valid structured output after {{ review_structured_output_max_attempts }}
       attempt(s). Consider raising review_structured_output_max_attempts or checking model
       reliability.
@@ -334,7 +334,7 @@
     that:
       - review_lens_valid
     fail_msg: >-
-      Review lens ({{ review_agent_model }}, agent_family={{ agent_family }}) failed to
+      Review lens ({{ review_agent_model }}, review_agent_family={{ review_agent_family }}) failed to
       produce valid structured output after {{ review_structured_output_max_attempts }}
       attempt(s). Consider raising review_structured_output_max_attempts or checking model
       reliability.
@@ -353,7 +353,7 @@
   when: not (review_multi_model_dispatch | bool)
   ansible.builtin.debug:
     msg: >-
-      agent_family={{ agent_family }}
+      review_agent_family={{ review_agent_family }}
       resolved_model={{ security_result.resolved_model }}
 
 - name: Show the Security agent's raw findings
@@ -370,7 +370,7 @@
   when: not (review_multi_model_dispatch | bool)
   ansible.builtin.debug:
     msg: >-
-      agent_family={{ agent_family }}
+      review_agent_family={{ review_agent_family }}
       resolved_model={{ review_result.resolved_model }}
 
 - name: Show the Review agent's raw findings
@@ -386,13 +386,13 @@
 # pipeline_agent_calls: NOT reset (accumulates across review_targets loop for pipeline-wide summary).
 # 'usage' here is always the NORMALIZED shape (input_tokens/output_tokens/
 # cache_write_tokens/cache_read_tokens/total_tokens) regardless of
-# agent_family -- compute_pipeline_cost.py reads exactly these key names
+# review_agent_family -- compute_pipeline_cost.py reads exactly these key names
 # from every entry, never a provider-specific raw usage dict.
 # xAI already recorded every attempt in dispatch_lens_xai.yml, before a
 # failed lens ends the play; adding the successful last call again here
 # would double-count.
 - name: Record this iteration's agent calls for the pipeline-wide stats summary
-  when: agent_family != 'xai' and not (review_multi_model_dispatch | bool)
+  when: review_agent_family != 'xai' and not (review_multi_model_dispatch | bool)
   ansible.builtin.set_fact:
     pipeline_agent_calls: >-
       {{ pipeline_agent_calls + [
@@ -406,7 +406,7 @@
 
 # Make pricing table available for pipeline-wide summary (survives role scope).
 # agent_pricing (renamed from claude_pricing) now carries both providers'
-# rates keyed by model, so this one assignment works for any agent_family.
+# rates keyed by model, so this one assignment works for any review_agent_family.
 - name: Make the pricing table available to the pipeline-wide summary
   ansible.builtin.set_fact:
     pipeline_pricing_table: "{{ agent_pricing }}"

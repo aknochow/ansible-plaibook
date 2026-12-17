@@ -7,7 +7,7 @@
 # finding actually under review) stays unbounded, matching established
 # precedent elsewhere in this pipeline.
 #
-# agent_family dispatch, mirrors lenses.yml's own pattern for this one
+# review_agent_family dispatch, mirrors lenses.yml's own pattern for this one
 # single-shot call: Claude uses forced tool_choice, Gemini uses
 # response_schema directly. Both branches set _continuity_audit_resolved_model/
 # _continuity_audit_usage_normalized/_continuity_audit_verdict/_continuity_audit_rationale
@@ -22,7 +22,7 @@
     claiming_rationale: "{{ verify_result_continues_finding_id_rationale }}"
 
 - name: "Claude: call Claude to independently audit the continuity claim"
-  when: agent_family == 'claude'
+  when: review_agent_family == 'claude'
   aknochow.claude.message:
     provider: "{{ claude_provider }}"
     region: "{{ claude_vertex_region if claude_provider == 'vertex' else omit }}"
@@ -44,7 +44,7 @@
   register: _continuity_audit_claude_result
 
 - name: "Claude: normalize the continuity audit result"
-  when: agent_family == 'claude'
+  when: review_agent_family == 'claude'
   ansible.builtin.set_fact:
     _continuity_audit_resolved_model: "{{ _continuity_audit_claude_result.message.model }}"
     _continuity_audit_usage_normalized:
@@ -62,7 +62,7 @@
       {{ _continuity_audit_claude_result.tool_calls | selectattr('name', 'equalto', 'report_continuity_audit') | list }}
 
 - name: "Claude: record whether the model actually answered"
-  when: agent_family == 'claude'
+  when: review_agent_family == 'claude'
   ansible.builtin.set_fact:
     _continuity_audit_answered: "{{ _continuity_audit_tool_calls | length > 0 }}"
     _continuity_audit_verdict: "{{ _continuity_audit_tool_calls[0].input.verdict | default('implausible') if _continuity_audit_tool_calls | length > 0 else '' }}"
@@ -71,7 +71,7 @@
          if _continuity_audit_tool_calls | length > 0 else '' }}
 
 - name: "Gemini: call Gemini to independently audit the continuity claim"
-  when: agent_family == 'gemini'
+  when: review_agent_family == 'gemini'
   aknochow.gemini.generate:
     backend: "{{ gemini_backend }}"
     project_id: "{{ gemini_vertex_project if gemini_backend == 'vertex' else omit }}"
@@ -86,7 +86,7 @@
   register: _continuity_audit_gemini_result
 
 - name: "Gemini: normalize the continuity audit result"
-  when: agent_family == 'gemini'
+  when: review_agent_family == 'gemini'
   ansible.builtin.set_fact:
     _continuity_audit_resolved_model: "{{ review_verify_gemini_model }}"
     _continuity_audit_usage_normalized:
@@ -111,7 +111,7 @@
     _continuity_audit_rationale: "{{ (_continuity_audit_gemini_result.structured | default({})).rationale | default('') }}"
 
 - name: "OpenAI: call OpenAI to independently audit the continuity claim"
-  when: agent_family == 'openai'
+  when: review_agent_family == 'openai'
   aknochow.openai.chat:
     base_url: "{{ openai_base_url }}"
     api_key: "{{ openai_api_key | default(omit, true) }}"
@@ -134,7 +134,7 @@
   register: _continuity_audit_openai_result
 
 - name: "OpenAI: normalize the continuity audit result"
-  when: agent_family == 'openai'
+  when: review_agent_family == 'openai'
   ansible.builtin.set_fact:
     _continuity_audit_resolved_model: "{{ (_continuity_audit_openai_result.response | default({})).model | default(review_verify_openai_model, true) }}"
     _continuity_audit_usage_normalized:
@@ -150,7 +150,7 @@
 
 # The module name is a template because the collection is not in
 # collections-requirements.yml. A literal name fails when this file loads,
-# for every agent_family, on an install without the collection. Ansible
+# for every review_agent_family, on an install without the collection. Ansible
 # resolves the template before it checks `when`, so this is set for every
 # family.
 - name: "xAI: resolve the continuity-audit module name"
@@ -158,7 +158,7 @@
     _xai_continuity_module: "{{ xai_chat_module | default('aknochow.xai.chat') }}"
 
 - name: "xAI: reject a continuity-audit module outside the allowlist"
-  when: agent_family == 'xai'
+  when: review_agent_family == 'xai'
   ansible.builtin.assert:
     that:
       - _xai_continuity_module in ['aknochow.xai.chat', 'xai_chat_stub']
@@ -167,7 +167,7 @@
       The continuity audit will only load aknochow.xai.chat or the offline test stub.
 
 - name: "xAI: audit the continuity claim"
-  when: agent_family == 'xai'
+  when: review_agent_family == 'xai'
   block:
     - name: "xAI: call xAI to independently audit the continuity claim"
       action:
@@ -194,20 +194,20 @@
     - name: "xAI: fail with the sanitized continuity-audit error"
       ansible.builtin.fail:
         msg: >-
-          Continuity audit ({{ review_verify_xai_model }}, agent_family=xai) provider error:
+          Continuity audit ({{ review_verify_xai_model }}, review_agent_family=xai) provider error:
           {{ ansible_failed_result.msg | default('xAI continuity audit failed')
              | xai_provider_error_message([_continuity_audit_prompt]) }}
 
 # The shared task below records the final attempt. Record any earlier ones here.
 - name: "xAI: record the continuity audit's earlier attempts"
-  when: agent_family == 'xai'
+  when: review_agent_family == 'xai'
   ansible.builtin.set_fact:
     pipeline_agent_calls: >-
       {{ pipeline_agent_calls + (([_continuity_audit_xai_result]
          | xai_lens_usage_calls(review_org_repo ~ '#' ~ review_number, 'verify-continuity-audit', review_verify_xai_model))[:-1]) }}
 
 - name: "xAI: normalize the continuity-audit result"
-  when: agent_family == 'xai'
+  when: review_agent_family == 'xai'
   ansible.builtin.set_fact:
     _continuity_audit_resolved_model: "{{ (_continuity_audit_xai_result.response | default({})).model | default(review_verify_xai_model, true) }}"
     _continuity_audit_usage_normalized:
@@ -223,18 +223,18 @@
     _continuity_audit_rationale: "{{ (_continuity_audit_xai_result.structured | default({}, true)).rationale | default('') }}"
 
 - name: "Claude CLI: run the optional continuity-audit branch"
-  when: agent_family == 'claude_cli'
+  when: review_agent_family == 'claude_cli'
   ansible.builtin.include_tasks: verify_continuity_audit_claude_cli.yml
 
 # Fail clearly rather than with an undefined-variable error. Every supported
 # provider branch must set the normalized facts before the shared usage record
 # below; an unhandled family should fail here, not with an opaque missing fact.
-- name: Fail loudly if this agent_family has no continuity-audit branch
+- name: Fail loudly if this review_agent_family has no continuity-audit branch
   ansible.builtin.assert:
     that:
       - _continuity_audit_resolved_model is defined
     fail_msg: >-
-      No continuity-audit branch for agent_family={{ agent_family }}.
+      No continuity-audit branch for review_agent_family={{ review_agent_family }}.
       Add one to verify_continuity_audit.yml, or disable the audit for
       this family -- do not leave it silently unset.
 
@@ -245,7 +245,7 @@
            'target': review_org_repo + '#' + review_number, 'lens': 'verify-continuity-audit',
            'model': _continuity_audit_resolved_model, 'usage': _continuity_audit_usage_normalized,
            'observed_cost_usd': (_continuity_audit_observed_cost_usd | default(none))
-                                if agent_family == 'claude_cli' else none
+                                if review_agent_family == 'claude_cli' else none
          }] }}
 
 # Same "schema required isn't a compliance guarantee" defensive

@@ -1,5 +1,5 @@
 ---
-# Gemini lens dispatch (agent_family: gemini). Uses response_schema
+# Gemini lens dispatch (review_agent_family: gemini). Uses response_schema
 # directly (no forced-tool-call workaround needed -- that's a
 # Claude-on-Vertex allowlist-gate workaround, not a general SDK
 # requirement, see examples/provider_interop_comparison.yml's header).
@@ -15,7 +15,7 @@
 # matching the schema or leave it unset entirely -- there is no
 # "malformed JSON the model almost got right" failure mode to retry
 # for, so lenses.yml marks security_lens_valid/review_lens_valid true
-# directly for agent_family != claude.
+# directly for review_agent_family != claude.
 #
 # thinking_level is set explicitly to review_gemini_thinking_level
 # (default "minimal") on every call below -- NOT left to inherit
@@ -146,7 +146,7 @@
     that:
       - _gemini_security_raw.structured is defined
     fail_msg: >-
-      Security lens ({{ review_gemini_model }}, agent_family=gemini) produced no
+      Security lens ({{ review_gemini_model }}, review_agent_family=gemini) produced no
       .structured output despite response_schema being set
       (finish_reason={{ _gemini_security_raw.finish_reason | default('unknown') }}).
 
@@ -155,7 +155,7 @@
     that:
       - _gemini_review_raw.structured is defined
     fail_msg: >-
-      Review lens ({{ review_gemini_model }}, agent_family=gemini) produced no
+      Review lens ({{ review_gemini_model }}, review_agent_family=gemini) produced no
       .structured output despite response_schema being set
       (finish_reason={{ _gemini_review_raw.finish_reason | default('unknown') }}).
 

@@ -1,8 +1,8 @@
 ---
-# Claude lens dispatch (agent_family: claude, the default) -- dispatches
+# Claude lens dispatch (review_agent_family: claude, the default) -- dispatches
 # the Security and Review agents in parallel via async, exactly as
 # lenses.yml did inline before this file existed. Moved here verbatim
-# (not rewritten) so the default agent_family=claude path is a pure
+# (not rewritten) so the default review_agent_family=claude path is a pure
 # refactor with no behavior change.
 #
 # Sets security_result/review_result as the raw aknochow.claude.message

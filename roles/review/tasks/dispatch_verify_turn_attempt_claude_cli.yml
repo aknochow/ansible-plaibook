@@ -13,7 +13,7 @@
 # (dispatch_verify_turn_attempt_claude.yml) and of Gemini's function
 # declarations (dispatch_verify_turn_attempt_gemini.yml).
 #
-# The Claude Agent SDK (aknochow.claude.agent, what agent_family=
+# The Claude Agent SDK (aknochow.claude.agent, what review_agent_family=
 # claude_cli calls) does not offer that route. Confirmed by reading
 # claude_agent_sdk's own ClaudeAgentOptions: O(tools) is typed
 # `list[str] | ToolsPreset | None` -- built-in tool NAMES (Read, Grep,
@@ -63,7 +63,7 @@
 # deterministic, AST-based guard-clause enumeration) is a custom tool
 # too, so it is unavailable here for the exact same mcp_servers-support
 # reason as read_file/search above. A reachability claim under
-# agent_family=claude_cli is checked by the model reading the code
+# review_agent_family=claude_cli is checked by the model reading the code
 # itself via Read/Grep, not by the deterministic static trace the other
 # two providers can force via verify_first_turn/verify_is_reachability_
 # claim's tool_choice. verify_agent_prompt_claude_cli.j2 says so

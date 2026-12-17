@@ -26,7 +26,7 @@
 - name: Resolve the family and collection this run used
   ansible.builtin.set_fact:
     _last_run_agent_family: >-
-      {{ agent_family | default(lookup('ansible.builtin.env', 'ANSIBLE_REVIEW_AGENT_FAMILY'), true) | default('unknown', true) }}
+      {{ review_agent_family | default(lookup('ansible.builtin.env', 'ANSIBLE_REVIEW_AGENT_FAMILY'), true) | default('unknown', true) }}
 
 # Runtime-resolved per-stage model attribution (lens/verify/explore) for
 # the footer's provider line. Whole-run, NOT target-filtered: last_run

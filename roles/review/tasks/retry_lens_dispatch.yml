@@ -54,7 +54,7 @@
     # cache_read_tokens/total_tokens), matching lenses.yml's own
     # pipeline_agent_calls entries -- compute_pipeline_cost.py reads
     # exactly these key names, never a raw provider usage dict. This
-    # file is claude-only (retries only ever run for agent_family ==
+    # file is claude-only (retries only ever run for review_agent_family ==
     # 'claude', see lenses.yml's `when:` guards), so the mapping from
     # Claude's raw usage field names is direct.
     - name: Record this retry attempt's usage for the pipeline-wide stats summary

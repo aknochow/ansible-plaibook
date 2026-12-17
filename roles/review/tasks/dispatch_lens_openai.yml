@@ -1,5 +1,5 @@
 ---
-# OpenAI lens dispatch (agent_family: openai).
+# OpenAI lens dispatch (review_agent_family: openai).
 #
 # This uses Chat Completions' native JSON-schema response format rather than
 # pretending that OpenAI's tool-call response is an Anthropic tool block. The
@@ -195,7 +195,7 @@
       # real mapping AND findings to be present as a list or JSON string.
       - _openai_security_raw | openai_lens_result_valid
     fail_msg: >-
-      Security lens ({{ review_openai_model }}, agent_family=openai) produced no
+      Security lens ({{ review_openai_model }}, review_agent_family=openai) produced no
       valid structured findings: structured output missing or null, findings not
       a list (or JSON-encoded list), or an entry missing its file/line/severity/
       evidence/lens keys or carrying an unknown severity
@@ -208,7 +208,7 @@
       # Same full lens-result validation as the Security assert above.
       - _openai_review_raw | openai_lens_result_valid
     fail_msg: >-
-      Review lens ({{ review_openai_model }}, agent_family=openai) produced no
+      Review lens ({{ review_openai_model }}, review_agent_family=openai) produced no
       valid structured findings: structured output missing or null, findings not
       a list (or JSON-encoded list), or an entry missing its file/line/severity/
       evidence/lens keys or carrying an unknown severity

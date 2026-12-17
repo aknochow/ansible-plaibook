@@ -284,6 +284,18 @@
         pipeline_phase_durations: []
         pipeline_findings_reports: []
 
+    # Resolve the review's agent family BEFORE any path-included task
+    # file (ensure_runtime_deps.yml, write_last_run_files.yml) that
+    # cannot see role defaults. review_agent_family defaults to
+    # agent_family; the fallback chain mirrors the role default's own,
+    # because this pre-task also runs without role defaults in scope.
+    - name: Resolve the review's agent family
+      ansible.builtin.set_fact:
+        review_agent_family: >-
+          {{ review_agent_family | default(
+               agent_family | default(lookup('ansible.builtin.env', 'ANSIBLE_REVIEW_AGENT_FAMILY'), true) | default('claude', true),
+               true) }}
+
     # Collections and provider pip packages must land before preflight:
     # a 3.10 plai re-execs into sandbox-runtime, which is a clean 3.11
     # venv. OpenAI/Claude/Gemini SDKs are not plaibook dependencies.

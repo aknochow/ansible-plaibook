@@ -49,6 +49,11 @@ That writes `agent_family` to `~/.config/ansible-plaibook/vars.yml`. Put
 any variable on this page in the same file to keep it, or pass it with
 `-e` for one run. `-e` wins.
 
+Reviews read `review_agent_family`, which defaults to `agent_family` —
+so the setting above keeps working unchanged. Set
+`review_agent_family` alone in the same file to run reviews on a
+different family than the global default.
+
 ## OpenAI (`agent_family: openai`)
 
 | Call | Model | Effort |

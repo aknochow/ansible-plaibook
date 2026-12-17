@@ -114,7 +114,7 @@ def stage_for_task(name: str) -> str | None:
     return None
 
 
-_LENS_FAMILY = re.compile(r"dispatch lenses via provider-native module \(agent_family=([a-z_]{1,20})\)")
+_LENS_FAMILY = re.compile(r"dispatch lenses via provider-native module \((?:review_)?agent_family=([a-z_]{1,20})\)")
 _LENS_RETRY = re.compile(r"retry the (security|review) lens")
 _EXPLORE_TURN = re.compile(r"explore turn (\d{1,4})")
 _VERIFY_FINDING = re.compile(r"verify finding (\d{1,4}) of (\d{1,4})")

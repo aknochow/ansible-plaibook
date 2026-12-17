@@ -4,21 +4,21 @@
 # aknochow.openai collection otherwise accepts the playbook until the first
 # lens task, where Ansible reports an opaque "unsupported parameter" error.
 
-# Lens dispatch includes dispatch_lens_<agent_family>.yml. An unknown family
+# Lens dispatch includes dispatch_lens_<review_agent_family>.yml. An unknown family
 # would otherwise fail there, after checkout and sandbox setup, with a
 # missing-file error.
-- name: Fail early on an agent_family this playbook has no dispatch for
+- name: Fail early on an review_agent_family this playbook has no dispatch for
   ansible.builtin.assert:
     that:
-      - agent_family in ['claude', 'claude_cli', 'gemini', 'openai', 'xai']
+      - review_agent_family in ['claude', 'claude_cli', 'gemini', 'openai', 'xai']
     fail_msg: >-
-      agent_family={{ agent_family }} is not supported. Choose one of claude,
+      review_agent_family={{ review_agent_family }} is not supported. Choose one of claude,
       claude_cli, gemini, openai, or xai.{{ ' The cursor provider was removed.'
-      if agent_family == 'cursor' else '' }}
+      if review_agent_family == 'cursor' else '' }}
     quiet: true
 
 - name: Validate the xAI provider runtime before starting the review
-  when: agent_family == 'xai'
+  when: review_agent_family == 'xai'
   block:
     - name: Resolve the effective local module interpreter for xAI
       ansible.builtin.set_fact:
@@ -55,7 +55,7 @@
           - _xai_module_doc_result.rc | default(1) | int == 0
           - _xai_sdk_import.rc | default(1) | int == 0
         fail_msg: >-
-          agent_family=xai needs aknochow.xai.chat and the xai-sdk package
+          review_agent_family=xai needs aknochow.xai.chat and the xai-sdk package
           on {{ _xai_runtime_python }}. Install the collection from
           https://github.com/aknochow/ansible-xai and the hashed xai-sdk pin.
           ansible-doc rc={{ _xai_module_doc_result.rc | default(1) }},
@@ -79,7 +79,7 @@
         state: absent
 
 - name: Validate the OpenAI provider runtime before starting the review
-  when: agent_family == 'openai'
+  when: review_agent_family == 'openai'
   block:
     - name: Resolve the effective local module interpreter
       ansible.builtin.set_fact:

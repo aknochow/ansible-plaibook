@@ -29,7 +29,7 @@
       {{ ('resets at ' ~ ('%Y-%m-%d %H:%M %Z' | strftime(_resets_at | int)))
          if (_resets_at | string) is match('^[0-9]+$') else 'reset time not reported' }}).
       No other provider was called. Run the review again after the reset, or
-      choose an API-key provider with -e agent_family=<family>.
+      choose an API-key provider with -e review_agent_family=<family>.
 
 - name: "Claude CLI: re-raise the {{ claude_cli_call_label }} failure"
   when: claude_cli_reraise | default(false) | bool

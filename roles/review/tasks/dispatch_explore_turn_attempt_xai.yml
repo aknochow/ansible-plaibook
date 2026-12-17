@@ -85,7 +85,7 @@
       when: not (_xai_explore_failure.retryable | bool)
       ansible.builtin.fail:
         msg: >-
-          Explore agent ({{ review_explore_xai_model }}, agent_family=xai) provider
+          Explore agent ({{ review_explore_xai_model }}, review_agent_family=xai) provider
           error on turn {{ explore_turn_count }}: {{ _xai_explore_provider_error }}
 
 - name: "xAI: normalize the explore response's tool calls"

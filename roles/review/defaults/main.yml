@@ -48,8 +48,8 @@ review_agent_model: "claude-opus-4-6"
 # decided, don't re-litigate: no generic abstraction-class layer).
 # roles/review/tasks/lenses.yml (and retry_lens_dispatch.yml,
 # verify_continuity_audit.yml) include_tasks
-# "dispatch_lens_{{ agent_family }}.yml"/"dispatch_verify_continuity_
-# audit_{{ agent_family }}.yml" -- one hand-written, provider-native
+# "dispatch_lens_{{ review_agent_family }}.yml"/"dispatch_verify_continuity_
+# audit_{{ review_agent_family }}.yml" -- one hand-written, provider-native
 # task file per family, never a shared abstraction. claude is default
 # so existing behavior/callers are unchanged. qwen isn't implemented
 # yet (claude/gemini/openai/claude_cli/xai dispatch files exist) -- named
@@ -72,6 +72,23 @@ review_agent_model: "claude-opus-4-6"
 # var overridable.
 # claude | gemini | openai | claude_cli | xai | qwen
 agent_family: "{{ lookup('ansible.builtin.env', 'ANSIBLE_REVIEW_AGENT_FAMILY') | default('claude', true) }}"
+
+# The family THIS review pipeline dispatches its agents with. Defaults
+# to agent_family, so existing configuration (env var, vars.yml,
+# -e agent_family=...) behaves exactly as before: unset means inherit
+# the global. Set review_agent_family alone to run the review on a
+# different family than the global default -- the split the
+# multi-provider review feature builds on, where each provider entry
+# overrides this per-entry.
+#
+# Materialized as a host fact by review.yml's pre-tasks (before
+# ensure_runtime_deps.yml, which is include_tasks BY PATH and cannot
+# see role defaults), so every review-pipeline task -- including
+# write_last_run_files.yml, also included by path -- reads ONE
+# resolved value. Role defaults carry the same expression as a
+# fallback for standalone role users (the offline fixtures include
+# role tasks directly, without review.yml).
+review_agent_family: "{{ agent_family }}"
 
 # aknochow.claude auth: no provider or project baked in on purpose --
 # this role doesn't get to assume which backend you use. Falls back to
