@@ -41,6 +41,28 @@
       vars:
         verify_attempt_number: 1
 
+    # Attempt 1 on a forced final turn produced no report_verdict. The
+    # retries are uninformative if they resend the identical
+    # conversation, so append one corrective user message: the model
+    # gets new context and an explicit instruction, and each attempt
+    # after this sees the same nudge. The forced report_verdict
+    # tool_choice is unchanged.
+    - name: Add a corrective nudge to the conversation before forced final-turn retries
+      ansible.builtin.set_fact:
+        verify_messages: >-
+          {{ verify_messages + [{
+               'role': 'user',
+               'content': ('Your previous response on this forced final turn did not '
+                          ~ 'include a report_verdict tool call. You must call '
+                          ~ 'report_verdict now with your best current assessment, even '
+                          ~ 'if incomplete or low-confidence -- otherwise the finding '
+                          ~ 'will be recorded as inconclusive.')
+             }] }}
+      when:
+        - verify_last_turn | bool
+        - not (verify_dispatch_provider_error | default(false) | bool)
+        - not (verify_dispatch_valid | bool)
+
     - name: Retry this turn's dispatch if the forced final verdict call didn't happen
       ansible.builtin.include_tasks: "dispatch_verify_turn_attempt_{{ review_agent_family }}.yml"
       loop: "{{ range(2, review_structured_output_max_attempts | int + 1) | list }}"
@@ -50,31 +72,34 @@
         (verify_last_turn | bool or verify_dispatch_provider_error | default(false) | bool)
         and not (verify_dispatch_valid | bool)
 
-    - name: Fail loudly if the forced final verdict call never happened after all attempts
-      ansible.builtin.assert:
-        that:
-          - verify_dispatch_valid
-        fail_msg: >-
-          Verify agent ({{ review_verify_model if review_agent_family == 'claude'
-          else (review_verify_claude_cli_model if review_verify_claude_cli_model is string else '(CLI default)') if review_agent_family == 'claude_cli'
-          else review_verify_xai_model if review_agent_family == 'xai'
-          else review_verify_openai_model if review_agent_family == 'openai'
-          else review_verify_gemini_model }}) never produced a
-          report_verdict tool call on the forced final turn after
-          {{ review_structured_output_max_attempts }} attempt(s), despite
-          forced tool_choice. This is a confirmed, probabilistic model-
-          generation quirk (see
-          handoff.ansible-plaibook-merge-findings-string-vs-list-crash.yaml) --
-          consider raising review_structured_output_max_attempts, or
-          checking whether this model has a known elevated rate of this
-          issue, before assuming this is a one-off.
-      # A light check (a Minor or Nit) with no verdict ends inconclusive
-      # in verify_finding.yml and stays in the review. It does not fail
-      # the whole review.
-      when:
-        - verify_last_turn | bool
-        - not (verify_dispatch_provider_error | default(false) | bool)
-        - not (verify_target_finding._verify_light | default(false) | bool)
+    # One shared predicate for the forced-final-turn degradation: the
+    # debug note, the merged inconclusive fallback further down, and its
+    # two rationale ternaries all read this fact, so the condition can
+    # never diverge across those sites.
+    - name: Determine whether the forced final turn must degrade the finding
+      ansible.builtin.set_fact:
+        _verify_forced_degrade: >-
+          {{ (verify_last_turn | bool)
+             and not (verify_dispatch_provider_error | default(false) | bool)
+             and not (verify_target_finding._verify_light | default(false) | bool)
+             and not (verify_dispatch_valid | bool) }}
+
+    # A light check (a Minor or Nit) with no verdict ends inconclusive
+    # in verify_finding.yml and stays in the review. A non-light finding
+    # reaches the same outcome via the merged inconclusive task further
+    # down ("Force an inconclusive verdict..."). The degradation keeps
+    # every lens finding and lets the review persist -- discarding the
+    # whole review here, the 2026-12-17 failure mode, threw away
+    # finished lens work and left the operator with no artifact at all.
+    # The rationale lands in findings.md and summary.json, so the
+    # degradation is visible, not silent.
+    - name: Note any forced-verdict degradation in the play output
+      ansible.builtin.debug:
+        msg: >-
+          Verify degraded finding {{ verify_target_finding.file | default('?') }}:{{ verify_target_finding.line | default('?') }}
+          to inconclusive after {{ review_structured_output_max_attempts }} forced final-turn
+          attempt(s) produced no report_verdict.
+      when: _verify_forced_degrade | bool
 
     - name: Strip response-only fields before round-tripping this turn's content into the next request
       sanitize_response_content_for_request:
@@ -159,14 +184,31 @@
         # MUST be in same set_fact call to set before review_verify_done flips to true.
         verify_result_claim_input: "{{ verify_report_calls[0].input }}"
 
-    # No sensible default fallback for single finding; stall maps to inconclusive.
-    - name: Force an inconclusive verdict if the agent stopped without calling any tool
-      when: verify_report_calls | length == 0 and verify_turn_result.stop_reason != 'tool_use'
+    # One inconclusive outcome covers both no-verdict shapes: the agent
+    # stalled without calling any tool, or the forced final turn
+    # produced no report_verdict after every attempt (a non-light
+    # finding -- light checks degrade in verify_finding.yml). Either
+    # way the review continues with the finding unassessed rather than
+    # discarding every lens finding. The forced-turn rationale lands in
+    # findings.md and summary.json, so the degradation is visible, not
+    # silent.
+    - name: Force an inconclusive verdict if the agent stopped without calling any tool or the forced final turn produced none
+      when: >-
+        verify_report_calls | length == 0
+        and not (review_verify_done | default(false) | bool)
+        and ((verify_turn_result.stop_reason != 'tool_use')
+             or (_verify_forced_degrade | bool))
       ansible.builtin.set_fact:
         review_verify_done: true
         verify_result_status: "inconclusive"
         verify_result_evidence: ""
-        verify_result_rationale: "Verification agent stopped without reaching a verdict."
+        verify_result_rationale: >-
+          {{ ('The forced final turn produced no report_verdict after '
+               ~ (review_structured_output_max_attempts | string)
+               ~ ' attempt(s), despite forced tool_choice.'
+               if (_verify_forced_degrade | bool)
+               else 'Verification agent stopped without reaching a verdict.')
+             ~ ' The finding is recorded as inconclusive with its original severity, unassessed.' }}
         verify_result_requires_execution: false
         # No real severity assessment; finding's own severity passes through unchanged.
         verify_result_severity_assessed: false
@@ -176,7 +218,10 @@
         verify_result_silent_failure: false
         # Not hardcoded false; forced first-turn trace can succeed before later stall.
         verify_result_used_static_reachability_trace: "{{ verify_reachability_tool_used | default(false) }}"
-        verify_result_continues_finding_id_rationale: "Verification agent stopped without reaching a verdict."
+        verify_result_continues_finding_id_rationale: >-
+          {{ 'Verification agent did not produce a report_verdict on the forced final turn.'
+             if (_verify_forced_degrade | bool)
+             else 'Verification agent stopped without reaching a verdict.' }}
         # Plain YAML literal (no template) for safe None preservation.
         verify_result_claim_input:
           continues_finding_id: null
