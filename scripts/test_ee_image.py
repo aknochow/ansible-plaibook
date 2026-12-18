@@ -58,15 +58,22 @@ def test_execution_environment_builds_from_the_pin_file():
     assert "ssh_proxy.py" not in text.split("additional_build_steps:", 1)[-1]
     assert "additional_build_files" not in document
     assert not (ROOT / "execution-environment-gh-key.asc").exists()
-    assert "go1.27.3.linux-${go_arch}.tar.gz" in text
-    assert 'echo "${go_sum}  /tmp/go.tar.gz" | sha256sum -c -' in text
-    assert "--branch v2.103.3 https://github.com/cli/cli /tmp/gh-src" in text
-    assert "= 63837fb778d6a39f02be0ce76ff89f2bc8d74bdc;" in text
-    assert "go get golang.org/x/net@v0.62.0;" in text
-    assert "tar -C /tmp -xzf" not in text
-    assert 'extractall("/tmp", filter="data")' in text
-    assert "golang.org/x/net[[:space:]]+v0\\.62\\.0" in text
-    assert "sha256sum -c - && rpm -i --nosignature /tmp/glab.rpm" in text
+    # gh and glab are deliberately not in the image: the review talks to
+    # the forge APIs with the forge token over HTTPS, and the Go binaries
+    # kept failing the trivy gate on every new net/http advisory.
+    for marker in (
+        "go.dev/dl",
+        "cli/cli",
+        "/tmp/gh-src",
+        "/tmp/glab.rpm",
+        "go get ",
+        "golang.org/x/net",
+        "go build ",
+        "usr/bin/gh",
+        "usr/bin/glab",
+        "extractall(",
+    ):
+        assert marker not in text
     assert document["images"]["base_image"]["name"] == BASE
     assert document["options"]["package_manager_path"] == "/usr/bin/dnf"
     assert document["options"]["user"] == "1000"
@@ -90,11 +97,7 @@ def test_execution_environment_builds_from_the_pin_file():
     assert re.search(r"(?m)^openshell==0\.1\.\d+ ", locked)
     assert "cursor-sdk" not in locked
     assert "--hash=sha256:" in locked
-    assert "gh-cli.repo" not in text
-    assert "gh_2.103.3_linux" not in text
-    assert "65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40" in text
-    assert "a06e99309dbcbdca1a8ccd2282c3ee146e55930886e26b4f1193269587165f49" in text
-    assert "sha256sum -c -" in text
+    assert "sha256sum -c -" not in text
 
 
 def test_image_marks_itself_for_review_yml():
@@ -195,9 +198,8 @@ def test_pr_workflow_builds_both_arches_and_does_not_push():
     assert ".trivyignore.yaml" in document["on"]["pull_request"]["paths"]
     _assert_trivy_gate(job)
     ee = EE.read_text(encoding="utf-8")
-    assert "sha256sum -c -" in ee
-    assert "ea476312a97fc93d0ddefbfe7f6adaf1c184b1993cca8d8a33b424c08e9326fe" in ee
-    assert "6755dc3d2c387510ff0b234470e54bf93a26dc525f93eb63c5c71018acc37d50" in ee
+    assert "usr/bin/gh" not in ee
+    assert "glab.rpm" not in ee
 
 
 def test_publish_workflow_signs_only_on_push_and_release():

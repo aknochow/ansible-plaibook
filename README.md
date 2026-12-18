@@ -76,8 +76,8 @@ The rest of the docs are the [index](docs/index.md). People changing this repo s
 `execution-environment.yml` builds `ghcr.io/aknochow/plaibook-ee`, a
 multi-arch (linux/amd64 and linux/arm64) execution environment. It
 carries every collection pinned in `collections-requirements.yml`, the
-Python dependencies those collections need, and `gh`/`glab` for PR/MR
-API access. A pin bump on `main` rebuilds the image. This playbook has
+Python dependencies those collections need. A pin bump on `main` rebuilds
+the image. This playbook has
 already run as a real AAP Job Template against real MRs.
 
 Use a version tag for AAP Job Templates. `:<version>` matches a

@@ -84,7 +84,7 @@ This step separates the review from the host. It does not separate the provider 
 |---|---|
 | `plai`, `ansible-navigator`, and the engine client on the host | Visible, in their environment |
 | `ansible-playbook` in the container and the model modules | Visible |
-| `git`, `gh`, `ai-guardian`, exploration searches, and `CHECKLIST.md` commands in the container | Visible. They run as the same UID, inherit that environment, and can read `/runner/artifacts/*/env.list`. |
+| `git`, `ai-guardian`, exploration searches, and `CHECKLIST.md` commands in the container | Visible. They run as the same UID, inherit that environment, and can read `/runner/artifacts/*/env.list`. |
 
 The container has unrestricted network egress. A command that gets code execution from PR content can read the selected provider key and forge token and send them anywhere, and can edit the reports in `review_output_base`. It cannot reach the host's other keys, SSH keys, or files outside the table. `CHECKLIST.md` is read from the target ref and its commands pass an allowlist, and that is the control on this path. Use a narrowly scoped forge token. An OpenShell sandbox runs those commands away from the keys, and `--ee` does not replace that.
 
@@ -124,9 +124,9 @@ CI adds `--context` so the context stays out of the workspace, and `--extra-buil
 
 ## Why `--squash all`
 
-An unsquashed image built from this definition has 47 filesystem layers. `podman history` lists more rows than that, because `ARG`, `ENV`, `LABEL`, and `USER` do not become filesystem layers.
+An unsquashed image built from this definition has dozens of filesystem layers. `podman history` lists more rows than that, because `ARG`, `ENV`, `LABEL`, and `USER` do not become filesystem layers.
 
-32 of the 47 are `registry.access.redhat.com/hi/python:3.12-builder`, pinned by digest in [`execution-environment.yml`](../execution-environment.yml). That image is the builder variant because the runtime `hi/python` image has no `/bin/sh`, and Ansible runs tasks through a shell. Hummingbird publishes the builder as many small layers (its history labels them `chunkah`). The other layers are the ones ansible-builder emits: one `COPY` or `RUN` each for the base packages, pip, Ansible, the collection install, the Python dependencies, `/runner`, `dumb-init`, `gh`, and `glab`.
+32 of those layers are `registry.access.redhat.com/hi/python:3.12-builder`, pinned by digest in [`execution-environment.yml`](../execution-environment.yml). That image is the builder variant because the runtime `hi/python` image has no `/bin/sh`, and Ansible runs tasks through a shell. Hummingbird publishes the builder as many small layers (its history labels them `chunkah`). The other layers are the ones ansible-builder emits: one `COPY` or `RUN` each for the base packages, pip, Ansible, the collection install, the Python dependencies, `/runner`, and `dumb-init`.
 
 `--squash new` keeps those 32 base layers and folds only our steps into one. The mount is still too large. On a Podman that mounts overlays with `metacopy=on`, `podman run` and `ansible-navigator` both fail while creating the overlay mount, before the playbook starts:
 
@@ -142,7 +142,7 @@ There is no ansible-builder flag that squashes only the base and leaves our `COP
 
 ansible-builder 3.1.1 has no layer option inside `execution-environment.yml`. [`options`](https://docs.ansible.com/projects/builder/en/latest/definition/) sets the user, workdir, package manager, and entrypoint. It does not squash.
 
-A trailing `RUN dnf clean all && rm -rf /tmp/*` adds a layer. Files deleted in a later layer stay in the earlier layer and are only hidden, so the image does not get smaller. A delete shrinks the published image when it is in the same `RUN` as the install, which the `gh` and `glab` steps do, or when `--squash all` drops the hidden files.
+A trailing `RUN dnf clean all && rm -rf /tmp/*` adds a layer. Files deleted in a later layer stay in the earlier layer and are only hidden, so the image does not get smaller. A delete shrinks the published image when it is in the same `RUN` as the install, or when `--squash all` drops the hidden files.
 
 `PKGMGR_PRESERVE_CACHE` already defaults to empty, and ansible-builder already passes `--no-cache-dir` on the pip installs it generates. Setting those again does not remove a layer.
 
@@ -154,7 +154,7 @@ Collections come from [`collections-requirements.yml`](../collections-requiremen
 
 Every build verifies Red Hat's signature on the pinned base digest before `ansible-builder` runs. [`scripts/ee_verify_base.sh`](../scripts/ee_verify_base.sh) runs `cosign verify` with Red Hat release key 3 ([`execution-environment-redhat-key.pem`](../execution-environment-redhat-key.pem), from `https://security.access.redhat.com/data/63405576.txt`). It passes `--insecure-ignore-tlog`: Red Hat's Rekor bundles use a log key that is not in the public Sigstore trusted root, so cosign checks the signature against the key but not log inclusion.
 
-`gh` 2.103.3 is built from source in the image. The release binary embeds `golang.org/x/net` v0.60.0, which has CVE-2026-78661 (fixed in v0.62.0), and no `gh` release has the fix yet. The build downloads Go 1.27.3 and checks its per-architecture SHA-256, clones the `v2.103.3` tag and checks its commit, raises `golang.org/x/net` to v0.62.0, and fails unless the binary reports that version. Go and the source are removed in the same step. Switch back to GitHub's signed RPM once a release ships x/net v0.62.0 or later. `glab` 1.126.0 is GitLab's unsigned RPM. Its install checks a per-architecture SHA-256 before `rpm` runs. Both binaries are Go 1.27.3.
+`gh` and `glab` are not in the image. The review reaches the forge APIs with the forge token over HTTPS; it only ever used the binaries for the ambient `gh auth token` / `glab auth status --show-token` fallback when no token was in the environment, and keeping two Go binaries meant every new `net/http` advisory failed the trivy gate and blocked the release. A login that only exists inside the image no longer resolves; pass the forge token in the job-template credential (AAP) or let `plai review --ee` read it from the host, as documented above. `gh`/`glab` installed on the host (or locally) keep working for the fallback there, since the review looks them up on the PATH of wherever it runs.
 
 ## CI
 
