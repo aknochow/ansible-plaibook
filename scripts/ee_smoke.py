@@ -131,12 +131,14 @@ def smoke_inside(source: Path | None = None) -> None:
 
     for argv in (
         ["ansible-playbook", "--version"],
-        ["gh", "--version"],
-        ["glab", "--version"],
     ):
         completed = _run(argv)
         if completed.returncode != 0:
             _fail(f"{argv[0]} exited {completed.returncode}")
+
+    for binary in ("gh", "glab"):
+        if shutil.which(binary):
+            _fail(f"{binary} must not be in the image")
 
     for module in IMPORTS:
         importlib.import_module(module)
