@@ -58,14 +58,14 @@ def test_execution_environment_builds_from_the_pin_file():
     assert "ssh_proxy.py" not in text.split("additional_build_steps:", 1)[-1]
     assert "additional_build_files" not in document
     assert not (ROOT / "execution-environment-gh-key.asc").exists()
-    assert "go1.27.3.linux-${go_arch}.tar.gz" in text
+    assert "go1.27.5.linux-${go_arch}.tar.gz" in text
     assert 'echo "${go_sum}  /tmp/go.tar.gz" | sha256sum -c -' in text
     assert "--branch v2.103.3 https://github.com/cli/cli /tmp/gh-src" in text
     assert "= 63837fb778d6a39f02be0ce76ff89f2bc8d74bdc;" in text
-    assert "go get golang.org/x/net@v0.62.0;" in text
+    assert "go get golang.org/x/net@v0.64.0;" in text
     assert "tar -C /tmp -xzf" not in text
     assert 'extractall("/tmp", filter="data")' in text
-    assert "golang.org/x/net[[:space:]]+v0\\.62\\.0" in text
+    assert "golang.org/x/net[[:space:]]+v0\\.64\\.0" in text
     assert "sha256sum -c - && rpm -i --nosignature /tmp/glab.rpm" in text
     assert document["images"]["base_image"]["name"] == BASE
     assert document["options"]["package_manager_path"] == "/usr/bin/dnf"
@@ -92,8 +92,8 @@ def test_execution_environment_builds_from_the_pin_file():
     assert "--hash=sha256:" in locked
     assert "gh-cli.repo" not in text
     assert "gh_2.103.3_linux" not in text
-    assert "65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40" in text
-    assert "a06e99309dbcbdca1a8ccd2282c3ee146e55930886e26b4f1193269587165f49" in text
+    assert "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91" in text
+    assert "6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb" in text
     assert "sha256sum -c -" in text
 
 
@@ -196,8 +196,8 @@ def test_pr_workflow_builds_both_arches_and_does_not_push():
     _assert_trivy_gate(job)
     ee = EE.read_text(encoding="utf-8")
     assert "sha256sum -c -" in ee
-    assert "ea476312a97fc93d0ddefbfe7f6adaf1c184b1993cca8d8a33b424c08e9326fe" in ee
-    assert "6755dc3d2c387510ff0b234470e54bf93a26dc525f93eb63c5c71018acc37d50" in ee
+    assert "3ef5b499834edc412202b9903ac5a13e9582f9817af0e3d117a7e6a32590c5b1" in ee
+    assert "df513a45ba37c2051b57c31e5577bc141afbb9e45ae0aa0a8639910210942002" in ee
 
 
 def test_publish_workflow_signs_only_on_push_and_release():
