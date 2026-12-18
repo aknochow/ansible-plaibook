@@ -126,7 +126,7 @@ CI adds `--context` so the context stays out of the workspace, and `--extra-buil
 
 An unsquashed image built from this definition has dozens of filesystem layers. `podman history` lists more rows than that, because `ARG`, `ENV`, `LABEL`, and `USER` do not become filesystem layers.
 
-32 of the 47 are `registry.access.redhat.com/hi/python:3.12-builder`, pinned by digest in [`execution-environment.yml`](../execution-environment.yml). That image is the builder variant because the runtime `hi/python` image has no `/bin/sh`, and Ansible runs tasks through a shell. Hummingbird publishes the builder as many small layers (its history labels them `chunkah`). The other layers are the ones ansible-builder emits: one `COPY` or `RUN` each for the base packages, pip, Ansible, the collection install, the Python dependencies, `/runner`, and `dumb-init`.
+32 of those layers are `registry.access.redhat.com/hi/python:3.12-builder`, pinned by digest in [`execution-environment.yml`](../execution-environment.yml). That image is the builder variant because the runtime `hi/python` image has no `/bin/sh`, and Ansible runs tasks through a shell. Hummingbird publishes the builder as many small layers (its history labels them `chunkah`). The other layers are the ones ansible-builder emits: one `COPY` or `RUN` each for the base packages, pip, Ansible, the collection install, the Python dependencies, `/runner`, and `dumb-init`.
 
 `--squash new` keeps those 32 base layers and folds only our steps into one. The mount is still too large. On a Podman that mounts overlays with `metacopy=on`, `podman run` and `ansible-navigator` both fail while creating the overlay mount, before the playbook starts:
 
