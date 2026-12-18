@@ -5,8 +5,9 @@
 # 1. A refuted Nit leaves the score. A verified Minor keeps its
 #    severity even when the verifier's answers would raise it.
 # 2. A light check stops after review_verify_light_max_turns turns and
-#    ends inconclusive when no verdict comes. A Major still gets
-#    review_verify_max_turns and still fails without a forced verdict.
+#    ends inconclusive when no verdict comes. A Major also gets
+#    review_verify_max_turns and ends inconclusive without a verdict,
+#    rather than aborting the review on the forced final turn.
 #
 # Usage:
 #   ANSIBLE_LIBRARY=$PWD/tests/library \
@@ -187,6 +188,6 @@
       ansible.builtin.include_tasks: verify_light_turns_case.yml
       loop:
         - {severity: Nit, turns: 2, fails: false}
-        - {severity: Major, turns: 3, fails: true}
+        - {severity: Major, turns: 3, fails: false}
       loop_control:
         loop_var: light_case

@@ -1,7 +1,7 @@
 ---
 # One finding through verify.yml with a stub that never reports a verdict.
-# A light finding ends inconclusive after its turns. A Major still fails
-# the review on the forced final turn, as before.
+# A light finding ends inconclusive after its turns. A Major also ends
+# inconclusive on the forced final turn rather than failing the review.
 - name: Reset usage accounting for the {{ light_case.severity }} case
   ansible.builtin.set_fact:
     pipeline_agent_calls: []
@@ -36,7 +36,6 @@
     fail_msg: "max={{ verify_finding_max_turns }} turns={{ verify_turn_count }}"
 
 - name: Assert the {{ light_case.severity }} stayed in the review as inconclusive
-  when: not light_case.fails
   ansible.builtin.assert:
     that:
       - not _light_case_failed
@@ -45,11 +44,3 @@
     fail_msg: >-
       failed={{ _light_case_failed }} {{ _light_case_msg | default('') }}
       finding={{ deduped_findings[0] | to_json }}
-
-- name: Assert the {{ light_case.severity }} still fails without a forced verdict
-  when: light_case.fails
-  ansible.builtin.assert:
-    that:
-      - _light_case_failed
-      - "'never produced a report_verdict' in _light_case_msg"
-    fail_msg: "failed={{ _light_case_failed }} {{ _light_case_msg | default('') }}"

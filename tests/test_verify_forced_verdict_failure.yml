@@ -1,0 +1,230 @@
+---
+# The forced final turn produced no report_verdict: the finding ends
+# inconclusive and the review survives.
+# No live model and no API key. Uses tests/library/verify_provider_stub.py.
+#
+# Production shape: an OpenAI-compatible reasoning model gets its whole
+# forced final turn (tool_choice = report_verdict) and still emits no
+# report_verdict, on every attempt. Previously the hard assert in
+# verify_turn.yml aborted the whole review and discarded every lens
+# finding. Now the finding is recorded inconclusive with its original
+# severity, the retry attempts carry a corrective nudge, and the review
+# persists.
+#
+# Usage:
+#   ANSIBLE_LIBRARY=$PWD/tests/library \
+#   VERIFY_PROVIDER_STUB_FILE=$PWD/tests/.verify_provider_stub.json \
+#     ansible-playbook tests/test_verify_forced_verdict_failure.yml
+
+- name: A forced final turn with no verdict keeps the review
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    review_org_repo: aknochow/ansible-plaibook
+    review_number: "116"
+    review_repo_path: "{{ playbook_dir }}"
+    review_prompt_nonce: "AbCdEfGh12345678"
+    verify_system_prompt: stub verify prompt
+    verify_provider_stub_file: "{{ lookup('ansible.builtin.env', 'VERIFY_PROVIDER_STUB_FILE') | default(playbook_dir ~ '/.verify_provider_stub.json', true) }}"
+    agent_family: openai
+    review_verify_openai_model: test-model
+    openai_chat_module: verify_provider_stub
+    openai_base_url: https://api.example.invalid/v1
+    openai_api_key: test-key-placeholder
+    openai_timeout: 60
+    review_openai_max_completion_tokens: 1000
+    review_openai_llama_server_mode: false
+    review_structured_output_max_attempts: 5
+    review_verify_max_turns: 1
+    pipeline_agent_calls: []
+    review_verify_done: false
+    verify_turn_count: 0
+    verify_dispatch_provider_error: false
+    verify_dispatch_valid: false
+    verify_is_reachability_claim: false
+    verify_reachability_tool_used: false
+    verify_messages:
+      - role: user
+        content: VERIFY_SEED_MARKER -- assess this finding with your tools.
+    deduped_findings:
+      - file: plaibook/cli.py
+        line: 10
+        severity: Major
+        lens: Quality
+        description: The forced final turn no longer discards the review
+        evidence: planted
+        confidence: HIGH
+        fix: End the finding inconclusive instead of aborting.
+        finding_id: F116
+        _verify_index: 0
+    verify_target_finding: "{{ deduped_findings[0] }}"
+
+  environment:
+    VERIFY_PROVIDER_STUB_FILE: "{{ verify_provider_stub_file }}"
+
+  tasks:
+    # Five identical responses, one per attempt: none carries a tool
+    # call, so the forced report_verdict never arrives.
+    - name: Write five verdict-less stub responses
+      ansible.builtin.copy:
+        dest: "{{ verify_provider_stub_file }}"
+        mode: "0600"
+        content: "{{ _stub | to_json }}"
+      vars:
+        _no_verdict: {text: "still checking", finish_reason: "stop", usage: {prompt_tokens: 10, completion_tokens: 5}}
+        _stub:
+          responses:
+            - "{{ _no_verdict }}"
+            - "{{ _no_verdict }}"
+            - "{{ _no_verdict }}"
+            - "{{ _no_verdict }}"
+            - "{{ _no_verdict }}"
+
+    - name: Run the forced final verify turn
+      ansible.builtin.include_role:
+        name: review
+        tasks_from: verify_turn.yml
+
+    - name: Read the stub after the turn
+      ansible.builtin.slurp:
+        src: "{{ verify_provider_stub_file }}"
+      register: _stub_raw
+
+    - name: Assert the forced turn degraded to inconclusive and burned all five attempts
+      ansible.builtin.assert:
+        that:
+          - (_stub_raw.content | b64decode | from_json).calls | int == 5
+          - review_verify_done | bool
+          - verify_result_status == "inconclusive"
+          - "'forced final turn' in verify_result_rationale"
+          - not (verify_result_severity_assessed | bool)
+          - verify_result_claim_input.continues_finding_id is none
+        fail_msg: >-
+          Forced final turn did not degrade cleanly.
+          calls={{ (_stub_raw.content | b64decode | from_json).calls | default('missing') }}
+          done={{ review_verify_done | default('') }}
+          status={{ verify_result_status | default('') }}
+          rationale={{ verify_result_rationale | default('') }}
+        success_msg: "The forced final turn ended inconclusive after five verdict-less attempts."
+
+    - name: Assert the retries carried the corrective nudge to the model
+      ansible.builtin.assert:
+        that:
+          - >-
+            verify_messages | map(attribute='content') | map('string') | list
+            | join(' ') is search('did not include a report_verdict')
+        fail_msg: "No corrective nudge appeared in the conversation: {{ verify_messages | map(attribute='content') | list }}"
+        success_msg: "The conversation carries the corrective nudge for the retries."
+
+    - name: Merge the inconclusive verdict the way verify_finding does
+      merge_verify_result:
+        findings: "{{ deduped_findings }}"
+        verify_index: 0
+        evidence_status: "{{ verify_result_status }}"
+        verification_evidence: "{{ verify_result_evidence }}"
+        verification_rationale: "{{ verify_result_rationale }}"
+        requires_execution: "{{ verify_result_requires_execution }}"
+        suggested_severity: Major
+        reachability: "{{ verify_result_reachability }}"
+        trust_boundary: "{{ verify_result_trust_boundary }}"
+        worst_outcome_category: "{{ verify_result_worst_outcome_category }}"
+        silent_failure: "{{ verify_result_silent_failure }}"
+        used_static_reachability_trace: "{{ verify_result_used_static_reachability_trace | default(false) }}"
+        claim_input: "{{ verify_result_claim_input }}"
+        audit_result: {}
+      register: _verify_merge_result
+
+    - name: Replace deduped_findings with the merged copy
+      ansible.builtin.set_fact:
+        deduped_findings: "{{ _verify_merge_result.findings }}"
+        findings_critical: "{{ _verify_merge_result.findings | selectattr('severity', 'equalto', 'Critical') | list }}"
+        findings_major: "{{ _verify_merge_result.findings | selectattr('severity', 'equalto', 'Major') | list }}"
+        findings_minor: "{{ _verify_merge_result.findings | selectattr('severity', 'equalto', 'Minor') | list }}"
+        findings_nit: "{{ _verify_merge_result.findings | selectattr('severity', 'equalto', 'Nit') | list }}"
+
+    - name: Score the merged findings
+      compute_review_scores:
+        findings: "{{ deduped_findings | rejectattr('evidence_status', 'equalto', 'refuted') | list }}"
+        severity_points:
+          Critical: 20
+          Major: 10
+          Minor: 5
+          Nit: 0
+      register: _forced_score_result
+
+    - name: Store the score and verdict the report template reads
+      ansible.builtin.set_fact:
+        score_functionality: "{{ _forced_score_result.score_functionality }}"
+        score_security: "{{ _forced_score_result.score_security }}"
+        score_quality: "{{ _forced_score_result.score_quality }}"
+        score_overall: "{{ _forced_score_result.score_overall }}"
+        review_verdict: "{{ _forced_score_result.verdict }}"
+
+    - name: Persist the review and always clean up the output directory
+      block:
+        - name: Create a throwaway review output directory
+          ansible.builtin.tempfile:
+            state: directory
+            prefix: "verify-forced-verdict-post-"
+          register: _forced_output
+
+        - name: Persist the review using the real persist.yml
+          ansible.builtin.include_role:
+            name: review
+            tasks_from: persist
+            public: true
+          vars:
+            review_output_base: "{{ _forced_output.path }}"
+            review_write_artifact: false
+            review_delegate_host: ""
+            review_short_sha: abcdef2
+            review_branch: verify-forced-verdict
+            review_self_refuted_dropped_count: 0
+            review_type: pr
+            review_platform: github
+            review_hostname: ""
+            briefing_project: "{{ review_org_repo }}"
+            briefing_branch: verify-forced-verdict
+            pipeline_findings_reports: []
+            review_diff_stats: {}
+            review_diff_categories: {}
+            review_completeness_checks: { deleted_files: [], todo_fixme: [], trailing_whitespace: 0 }
+            review_neutralization_check: { triggered: false, remaining_refs: [] }
+            review_checklist: { triggered: false, results: [] }
+            guardian_scan_available: false
+            guardian_scan_skip_reason: ""
+            guardian_findings: []
+            guardian_blocking_findings: []
+            guardian_forced_needs_changes: false
+
+        - name: Read the persisted summary
+          ansible.builtin.slurp:
+            src: "{{ review_summary_path }}"
+          register: _forced_summary_raw
+
+        - name: Extract the persisted F116 finding
+          ansible.builtin.set_fact:
+            _persisted_f116: >-
+              {{ (_forced_summary_raw.content | b64decode | from_json).findings
+                 | selectattr('finding_id', 'equalto', 'F116')
+                 | list }}
+
+        - name: Confirm the inconclusive F116 survived the whole pipeline
+          ansible.builtin.assert:
+            that:
+              - _persisted_f116 | length == 1
+              - _persisted_f116[0].evidence_status == 'inconclusive'
+              - _persisted_f116[0].severity == 'Major'
+            fail_msg: >-
+              Persisted summary lost F116 or flipped its status.
+              {{ _forced_summary_raw.content | b64decode | from_json | to_json }}
+            success_msg: "The review persisted with F116 inconclusive and Major severity."
+
+      always:
+        - name: Remove the throwaway output directory
+          ansible.builtin.file:
+            path: "{{ _forced_output.path }}"
+            state: absent
+          when: _forced_output is defined
