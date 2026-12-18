@@ -39,12 +39,16 @@
         # reject the call as a tool error, not crash task finalization.
         # The `or` chain short-circuits, so later operands only ever
         # see values of the checked type.
+        # Embedded-NUL checks use a regex test against the original
+        # validated string, not a Jinja string literal: Ansible's
+        # Jinja passes backslash escapes through literally, but the
+        # regex engine decodes \x00 itself.
         _explore_read_path_rejected: >-
           {{ (tool_call.input is not mapping)
              or (tool_call.input.path is not string)
              or (tool_call.input.path | length == 0)
              or (tool_call.input.path | length > 1024)
-             or ((tool_call.input.path | to_json).find('\u0000') != -1)
+             or (tool_call.input.path is search('\x00'))
              or ('..' in tool_call.input.path.split('/'))
              or tool_call.input.path.startswith('/') }}
         _explore_read_rejection_reason: >-
@@ -53,7 +57,7 @@
              else 'the "path" argument exceeds 1024 characters'
              if tool_call.input.path | length > 1024
              else 'the "path" argument contains an embedded NUL'
-             if ((tool_call.input.path | to_json).find('\u0000') != -1)
+             if (tool_call.input.path is search('\x00'))
              else 'path must stay within the repo root -- no .. segments or leading / allowed' }}
 
     # The lexical check above can't catch a symlink INSIDE the repo
@@ -180,10 +184,10 @@
              or (tool_call.input.pattern is not string)
              or (tool_call.input.pattern | length == 0)
              or (tool_call.input.pattern | length > 512)
-             or ((tool_call.input.pattern | to_json).find('\u0000') != -1)
+             or (tool_call.input.pattern is search('\x00'))
              or (_explore_search_input_path is not string)
              or (_explore_search_input_path | length > 1024)
-             or ((_explore_search_input_path | to_json).find('\u0000') != -1)
+             or (_explore_search_input_path is search('\x00'))
              or ('..' in _explore_search_input_path.split('/'))
              or _explore_search_input_path.startswith('/') }}
         _explore_search_rejection_reason: >-
@@ -192,11 +196,11 @@
              else 'the "pattern" argument exceeds 512 characters'
              if tool_call.input.pattern | length > 512
              else 'the "pattern" argument contains an embedded NUL'
-             if ((tool_call.input.pattern | to_json).find('\u0000') != -1)
+             if (tool_call.input.pattern is search('\x00'))
              else 'the "path" argument must be a string of at most 1024 characters'
              if (_explore_search_input_path is not string or _explore_search_input_path | length > 1024)
              else 'the "path" argument contains an embedded NUL'
-             if ((_explore_search_input_path | to_json).find('\u0000') != -1)
+             if (_explore_search_input_path is search('\x00'))
              else 'path must stay within the repo root -- no .. segments or leading / allowed' }}
       vars:
         _explore_search_input_path: "{{ tool_call.input.path | default('.', true) }}"
@@ -381,7 +385,7 @@
              or (tool_call.input.path is not string)
              or (tool_call.input.path | length == 0)
              or (tool_call.input.path | length > 1024)
-             or ((tool_call.input.path | to_json).find('\u0000') != -1)
+             or (tool_call.input.path is search('\x00'))
              or (tool_call.input.line | string | trim) is not match('^[0-9]{1,7}$')
              or ('..' in tool_call.input.path.split('/'))
              or tool_call.input.path.startswith('/') }}
@@ -391,7 +395,7 @@
              else 'the "path" argument exceeds 1024 characters'
              if tool_call.input.path | length > 1024
              else 'the "path" argument contains an embedded NUL'
-             if ((tool_call.input.path | to_json).find('\u0000') != -1)
+             if (tool_call.input.path is search('\x00'))
              else 'the "line" argument must be a line number (digits only, at most 7)'
              if (tool_call.input.line | string | trim) is not match('^[0-9]{1,7}$')
              else 'path must stay within the repo root -- no .. segments or leading / allowed' }}
