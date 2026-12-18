@@ -162,60 +162,69 @@
         score_overall: "{{ _forced_score_result.score_overall }}"
         review_verdict: "{{ _forced_score_result.verdict }}"
 
-    - name: Create a throwaway review output directory
-      ansible.builtin.tempfile:
-        state: directory
-        prefix: "verify-forced-verdict-post-"
-      register: _forced_output
+    - name: Persist the review and always clean up the output directory
+      block:
+        - name: Create a throwaway review output directory
+          ansible.builtin.tempfile:
+            state: directory
+            prefix: "verify-forced-verdict-post-"
+          register: _forced_output
 
-    - name: Persist the review using the real persist.yml
-      ansible.builtin.include_role:
-        name: review
-        tasks_from: persist
-        public: true
-      vars:
-        review_output_base: "{{ _forced_output.path }}"
-        review_write_artifact: false
-        review_delegate_host: ""
-        review_short_sha: abcdef2
-        review_branch: verify-forced-verdict
-        review_self_refuted_dropped_count: 0
-        review_type: pr
-        review_platform: github
-        review_hostname: ""
-        briefing_project: "{{ review_org_repo }}"
-        briefing_branch: verify-forced-verdict
-        pipeline_findings_reports: []
-        review_diff_stats: {}
-        review_diff_categories: {}
-        review_completeness_checks: { deleted_files: [], todo_fixme: [], trailing_whitespace: 0 }
-        review_neutralization_check: { triggered: false, remaining_refs: [] }
-        review_checklist: { triggered: false, results: [] }
-        guardian_scan_available: false
-        guardian_scan_skip_reason: ""
-        guardian_findings: []
-        guardian_blocking_findings: []
-        guardian_forced_needs_changes: false
+        - name: Persist the review using the real persist.yml
+          ansible.builtin.include_role:
+            name: review
+            tasks_from: persist
+            public: true
+          vars:
+            review_output_base: "{{ _forced_output.path }}"
+            review_write_artifact: false
+            review_delegate_host: ""
+            review_short_sha: abcdef2
+            review_branch: verify-forced-verdict
+            review_self_refuted_dropped_count: 0
+            review_type: pr
+            review_platform: github
+            review_hostname: ""
+            briefing_project: "{{ review_org_repo }}"
+            briefing_branch: verify-forced-verdict
+            pipeline_findings_reports: []
+            review_diff_stats: {}
+            review_diff_categories: {}
+            review_completeness_checks: { deleted_files: [], todo_fixme: [], trailing_whitespace: 0 }
+            review_neutralization_check: { triggered: false, remaining_refs: [] }
+            review_checklist: { triggered: false, results: [] }
+            guardian_scan_available: false
+            guardian_scan_skip_reason: ""
+            guardian_findings: []
+            guardian_blocking_findings: []
+            guardian_forced_needs_changes: false
 
-    - name: Read the persisted summary
-      ansible.builtin.slurp:
-        src: "{{ review_summary_path }}"
-      register: _forced_summary_raw
+        - name: Read the persisted summary
+          ansible.builtin.slurp:
+            src: "{{ review_summary_path }}"
+          register: _forced_summary_raw
 
-    - name: Extract the persisted F116 finding
-      ansible.builtin.set_fact:
-        _persisted_f116: >-
-          {{ (_forced_summary_raw.content | b64decode | from_json).findings
-             | selectattr('finding_id', 'equalto', 'F116')
-             | list }}
+        - name: Extract the persisted F116 finding
+          ansible.builtin.set_fact:
+            _persisted_f116: >-
+              {{ (_forced_summary_raw.content | b64decode | from_json).findings
+                 | selectattr('finding_id', 'equalto', 'F116')
+                 | list }}
 
-    - name: Confirm the inconclusive F116 survived the whole pipeline
-      ansible.builtin.assert:
-        that:
-          - _persisted_f116 | length == 1
-          - _persisted_f116[0].evidence_status == 'inconclusive'
-          - _persisted_f116[0].severity == 'Major'
-        fail_msg: >-
-          Persisted summary lost F116 or flipped its status.
-          {{ _forced_summary_raw.content | b64decode | from_json | to_json }}
-        success_msg: "The review persisted with F116 inconclusive and Major severity."
+        - name: Confirm the inconclusive F116 survived the whole pipeline
+          ansible.builtin.assert:
+            that:
+              - _persisted_f116 | length == 1
+              - _persisted_f116[0].evidence_status == 'inconclusive'
+              - _persisted_f116[0].severity == 'Major'
+            fail_msg: >-
+              Persisted summary lost F116 or flipped its status.
+              {{ _forced_summary_raw.content | b64decode | from_json | to_json }}
+            success_msg: "The review persisted with F116 inconclusive and Major severity."
+
+      always:
+        - name: Remove the throwaway output directory
+          ansible.builtin.file:
+            path: "{{ _forced_output.path }}"
+            state: absent
+          when: _forced_output is defined
