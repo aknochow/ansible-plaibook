@@ -74,6 +74,7 @@
             - {id: "b15", name: "trace_reachability", input: {path: "bad\0file.py", line: "1"}}
             - {id: "b16", name: "read_file", input: {path: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
             - {id: "b17", name: "search", input: {pattern: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}
+            - {id: "b18", name: "search", input: {pattern: "ok", path: {}}}
           loop_control:
             loop_var: tool_call
             label: "{{ tool_call.id }}"
@@ -85,31 +86,31 @@
         - name: Assert every fabricated call produced an is_error tool result
           ansible.builtin.assert:
             that:
-              - explore_tool_results | length == 17
-            fail_msg: "expected 17 tool results, got {{ explore_tool_results | length }}"
+              - explore_tool_results | length == 18
+            fail_msg: "expected 18 tool results, got {{ explore_tool_results | length }}"
 
-        - name: Assert the sixteen rejected calls carry is_error and every result is keyed
+        - name: Assert the seventeen rejected calls carry is_error and every result is keyed
           ansible.builtin.assert:
             that:
               - >-
                 explore_tool_results | selectattr('is_error', 'defined') |
-                selectattr('is_error', 'equalto', true) | list | length == 16
+                selectattr('is_error', 'equalto', true) | list | length == 17
               - >-
                 explore_tool_results | map(attribute='tool_use_id') | list is
                 contains(item)
             fail_msg: "tool_result for {{ item }} is missing or not an error"
-          loop: ["b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8", "b9", "b10", "b12", "b13", "b14", "b15", "b16", "b17"]
+          loop: ["b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8", "b9", "b10", "b12", "b13", "b14", "b15", "b16", "b17", "b18"]
 
-        # b11 is a well-formed call: it must NOT be rejected as a type error.
+        # b11 is a well-formed call: it must NOT be rejected as an input error.
         # sample.py is valid Python, so trace_reachability may return a real
         # trace or a plugin-level is_error result -- either is fine, as long as
-        # it is not the input-validation rejection.
-        - name: Assert the well-formed call was not type-rejected
+        # it is none of the input-validation rejection messages.
+        - name: Assert the well-formed call was not input-rejected
           ansible.builtin.assert:
             that:
               - >-
                 (explore_tool_results | selectattr('tool_use_id', 'equalto', 'b11') | first).content
-                is not search('tool input must be a mapping')
+                is not search('mapping|exceeds 1024|embedded NUL|line number|repo root|escapes review_repo_path')
             fail_msg: "well-formed trace_reachability call was rejected as a tool-input error"
 
         # ---------------------------------------------------------------

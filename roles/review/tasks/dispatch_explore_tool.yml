@@ -168,13 +168,13 @@
     # grep resolves an absolute path argument on its own, ignoring
     # chdir entirely, so an unvalidated path could run against the
     # whole filesystem. Same containment check as read_file's block
-    # above, applied here too. `default('.', true)` (not the two-arg
-    # form) treats any falsy value, including an explicit empty
-    # string, as "not provided": grep given an empty-string path reads
-    # stdin and hangs rather than erroring. A wrong-typed argument
-    # (e.g. a JSON object where the schema asks for a string) falls
-    # into the same rejection: it is rejected as a tool error here
-    # instead of crashing the subprocess argv below.
+    # above, applied here too. `default('.', true)` treats ANY falsy
+    # value as "not provided", including wrong-typed ones (0, false,
+    # {}, null), which would silently search the repo root instead of
+    # erroring -- grep given an explicit empty-string path also reads
+    # stdin and hangs rather than erroring. Only an omitted key or an
+    # explicit empty string maps to '.'; every other falsy value is
+    # passed raw so the type check below rejects it as a tool error.
     - name: Check the search tool input before it reaches a subprocess
       ansible.builtin.set_fact:
         # Same short-circuit ordering as read_file: later operands only
@@ -203,7 +203,14 @@
              if (_explore_search_input_path is search('\x00'))
              else 'path must stay within the repo root -- no .. segments or leading / allowed' }}
       vars:
-        _explore_search_input_path: "{{ tool_call.input.path | default('.', true) }}"
+        # Only an omitted key or an explicit empty string means
+        # "not provided". Any other falsy value (0, false, {}, null)
+        # falls through raw so the type check above rejects it,
+        # instead of defaulting it to the repo root.
+        _explore_search_input_path: >-
+          {{ '.' if (tool_call.input.path is not defined
+                     or tool_call.input.path == '')
+             else tool_call.input.path }}
 
     # Same symlink-escape gap and fix as read_file's block above --
     # lexical checks can't catch a symlink inside the repo pointing
