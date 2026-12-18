@@ -41,6 +41,23 @@ the code it covers, and playbook behavior in an offline test under
 a test that reproduces the bug. CI runs both suites on every pull
 request, and a pull request with failing tests is not merged.
 
+## The CI review on your pull request
+
+Every pull request here is reviewed by plaibook once the other checks
+pass; the check posts one review to the pull request (see
+[docs/github-review-check.md](docs/github-review-check.md)). Green means
+the review ran, not that it found nothing. Before asking for a merge,
+read it:
+
+```bash
+gh api repos/<org>/<repo>/pulls/<n>/reviews
+gh api repos/<org>/<repo>/pulls/<n>/comments
+```
+
+Address each finding in a follow-up commit, or say explicitly in the
+pull request why it is deferred. If `plai / wait` failed, the review did
+not run; there is nothing to read until the failing gate is fixed.
+
 ## Runtime SDK pins
 
 Provider SDKs, the OpenShell SDK, the Python 3.11 sandbox-runtime's
