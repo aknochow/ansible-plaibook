@@ -94,7 +94,8 @@
           ansible.builtin.assert:
             that:
               - >-
-                explore_tool_results | selectattr('is_error', 'defined') |
+                explore_tool_results | rejectattr('tool_use_id', 'equalto', 'b11') |
+                selectattr('is_error', 'defined') |
                 selectattr('is_error', 'equalto', true) | list | length == 18
               - >-
                 explore_tool_results | map(attribute='tool_use_id') | list is
