@@ -76,6 +76,7 @@ PLAYBOOKS=(
   "tests/test_screen_diff_comments.yml"
   "tests/test_summary_models_attribution.yml"
   "tests/test_verify_boolean_stringification_note.yml"
+  "tests/test_verify_forced_verdict_failure.yml"
   "tests/test_verify_provider_failure.yml"
   "tests/test_verify_light_check.yml"
   "tests/test_verify_score_recompute.yml"
@@ -109,7 +110,7 @@ run_playbook() {
   # The multi-model dispatch tests reach the wrapper's credential
   # assert, which requires SOME OpenAI key for the non-loopback default
   # endpoint; the stub never uses it, so any dummy value works.
-  if [[ "${pb}" == "tests/test_explore_tool_limit.yml" || "${pb}" == "tests/test_verify_boolean_stringification_note.yml" || "${pb}" == "tests/test_verify_provider_failure.yml" || "${pb}" == "tests/test_verify_light_check.yml" || "${pb}" == "tests/test_multi_model_lens_dispatch.yml" || "${pb}" == "tests/test_multi_model_lens_timeout.yml" || "${pb}" == "tests/test_multi_model_single_lens.yml" || "${pb}" == "tests/test_review_agent_family.yml" ]]; then
+  if [[ "${pb}" == "tests/test_explore_tool_limit.yml" || "${pb}" == "tests/test_verify_boolean_stringification_note.yml" || "${pb}" == "tests/test_verify_forced_verdict_failure.yml" || "${pb}" == "tests/test_verify_provider_failure.yml" || "${pb}" == "tests/test_verify_light_check.yml" || "${pb}" == "tests/test_multi_model_lens_dispatch.yml" || "${pb}" == "tests/test_multi_model_lens_timeout.yml" || "${pb}" == "tests/test_multi_model_single_lens.yml" || "${pb}" == "tests/test_review_agent_family.yml" ]]; then
     HOME="${work}/home" TMPDIR="${work}/tmp" ANSIBLE_ASYNC_DIR="${work}/async" \
       ANSIBLE_LIBRARY="${STUB_LIBRARY}${ANSIBLE_LIBRARY:+:${ANSIBLE_LIBRARY}}" \
       VERIFY_PROVIDER_STUB_FILE="${work}/verify_provider_stub.json" \
