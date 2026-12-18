@@ -393,7 +393,8 @@
              or (tool_call.input.path | length == 0)
              or (tool_call.input.path | length > 1024)
              or (tool_call.input.path is search('\x00'))
-             or (tool_call.input.line | string | trim) is not match('^[0-9]{1,7}$')
+             or (tool_call.input.line is not defined
+                 or (tool_call.input.line | string | trim) is not match('^[0-9]{1,7}$'))
              or ('..' in tool_call.input.path.split('/'))
              or tool_call.input.path.startswith('/') }}
         _explore_trace_rejection_reason: >-
@@ -404,7 +405,8 @@
              else 'the "path" argument contains an embedded NUL'
              if (tool_call.input.path is search('\x00'))
              else 'the "line" argument must be a line number (digits only, at most 7)'
-             if (tool_call.input.line | string | trim) is not match('^[0-9]{1,7}$')
+             if (tool_call.input.line is not defined
+                 or (tool_call.input.line | string | trim) is not match('^[0-9]{1,7}$'))
              else 'path must stay within the repo root -- no .. segments or leading / allowed' }}
 
     - name: Resolve the requested path's real target
