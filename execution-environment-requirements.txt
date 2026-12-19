@@ -1347,9 +1347,9 @@ oauthlib==4.0.1 \
 openai==3.69.1 \
     --hash=sha256:9ce03e0e959ea49749fc39a83320a37d1aac6ea944bdce38f09390eaa4355c2d \
     --hash=sha256:ce440cf60d8b0725c9cfa0ca086c65eb76faeb98844a6d7a230bf22dfafb728f
-openshell==0.1.12 \
-    --hash=sha256:5cee2a70ce7f38a0aeef24e9fb0b7cfd4e7268dc382a5b8cafb6fb80f560ce4b \
-    --hash=sha256:d36a64dd0cf4dac7e8cff1ae44bdac6d919dfa11454c2cc2c5cfe7120c9d8bfb
+openshell==0.1.13 \
+    --hash=sha256:0fef35661761d3e237a5778227071ffae12c47b1fad28fef67e0237cf78a03db \
+    --hash=sha256:23562a9cb4fb4bbef1e5a91ed4ec85c18f29013bac80356827bf11a5f8725720
 opentelemetry-api==1.45.2 \
     --hash=sha256:2cbd737377e710ee740d261c94e93fa0f08e6d037c18f17513cc0a2d94479a34 \
     --hash=sha256:d7b0008e21e5fd61cbe7a7f34ca3b6905a78ab677d9bc395e299359c75cda6b4
