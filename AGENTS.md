@@ -148,3 +148,12 @@ re-deriving a claim from scratch.
 - Dogfood every real MR (`review_type=commit` **and**
   `review_type=pr` against your own diff) before merging. A passing
   test suite alone has missed real bugs here more than once.
+- A green `plai / review` check does not mean the review posted
+  no findings. When the check completes on your pull request, read the
+  posted review and its inline comments before asking for a merge:
+  `gh api repos/<org>/<repo>/pulls/<n>/reviews` and
+  `gh api repos/<org>/<repo>/pulls/<n>/comments`. A `COMMENTED` review can
+  still carry findings you need to address or explicitly defer. If
+  `plai / wait` failed, the review never ran; fix the failing gate
+  first. The review runs the tree pinned in `.github/workflows/plai-review.yml`
+  (see `docs/dependency-map.md`), which can lag your PR head.
