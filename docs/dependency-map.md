@@ -184,15 +184,16 @@ are not plaibook dependencies.
 | Id | What | SHA | Where |
 |---|---|---|---|
 | `review.caller` | `plai-review.yml` calls the reusable workflow | `f5aec6fea69ee57d6348e626819fcce1f83fb910` | `.github/workflows/plai-review.yml` `uses:` |
-| `review.checkout` | Both checkouts inside the reusable workflow | `93fc8fcfc1a0386721f00a4f8c17b33aaca5f1c6` | `.github/workflows/plai-review-run.yml` `ref:` |
+| `review.checkout` | Both checkouts inside the reusable workflow | `663b9b9e628c3c0de4e235bc12589117df0f99bc` | `.github/workflows/plai-review-run.yml` `ref:` |
 
 Move `review.checkout` first. Then set `review.caller` to the commit
 that contains those checkout refs. The caller file on the default
 branch is the one `pull_request_target` runs. Do not point the caller
 at a commit whose workflow still checks out the previous tree.
-`93fc8fcfc1a0386721f00a4f8c17b33aaca5f1c6` is the commit tagged
-`v0.1.36`, the merge of the 0.1.36 release pull request. It includes
-the review gate fix that ignores the review workflow's own empty suite.
+`663b9b9e628c3c0de4e235bc12589117df0f99bc` is the commit tagged
+`v0.1.39`. It carries the review gate fix that ignores the review
+workflow's own empty suite and the review-path crash fixes that shipped
+after `v0.1.36`.
 `review.caller` is `f5aec6fea69ee57d6348e626819fcce1f83fb910`, the
 merge of the pull request that moved `review.checkout`. Its workflow
 file checks out `93fc8fc`, so reviews run the `v0.1.36` tree.
