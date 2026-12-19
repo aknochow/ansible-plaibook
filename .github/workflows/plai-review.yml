@@ -99,7 +99,7 @@ jobs:
       contents: read
       pull-requests: read
       checks: read
-    uses: aknochow/ansible-plaibook/.github/workflows/plai-review-run.yml@f5aec6fea69ee57d6348e626819fcce1f83fb910
+    uses: aknochow/ansible-plaibook/.github/workflows/plai-review-run.yml@3204f19303b0d495ee081efe26a02629660ca93a
     # Every trigger but workflow_dispatch keeps the sandbox, in the called
     # workflow, whatever this resolves to.
     with:

@@ -183,7 +183,7 @@ are not plaibook dependencies.
 
 | Id | What | SHA | Where |
 |---|---|---|---|
-| `review.caller` | `plai-review.yml` calls the reusable workflow | `f5aec6fea69ee57d6348e626819fcce1f83fb910` | `.github/workflows/plai-review.yml` `uses:` |
+| `review.caller` | `plai-review.yml` calls the reusable workflow | `3204f19303b0d495ee081efe26a02629660ca93a` | `.github/workflows/plai-review.yml` `uses:` |
 | `review.checkout` | Both checkouts inside the reusable workflow | `663b9b9e628c3c0de4e235bc12589117df0f99bc` | `.github/workflows/plai-review-run.yml` `ref:` |
 
 Move `review.checkout` first. Then set `review.caller` to the commit
@@ -194,9 +194,9 @@ at a commit whose workflow still checks out the previous tree.
 `v0.1.39`. It carries the review gate fix that ignores the review
 workflow's own empty suite and the review-path crash fixes that shipped
 after `v0.1.36`.
-`review.caller` is `f5aec6fea69ee57d6348e626819fcce1f83fb910`, the
+`review.caller` is `3204f19303b0d495ee081efe26a02629660ca93a`, the
 merge of the pull request that moved `review.checkout`. Its workflow
-file checks out `93fc8fc`, so reviews run the `v0.1.36` tree.
+file checks out `663b9b9`, so reviews run the `v0.1.39` tree.
 Dependabot ignores `plai-review-run.yml` in `.github/dependabot.yml`:
 it would otherwise propose every new main commit as the caller, out
 of this order. `scripts/move_review_pin.py` moves both pins.
