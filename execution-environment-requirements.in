@@ -13,14 +13,14 @@ google-genai==3.9.0
 openai==3.69.1
 xai-sdk==1.21.0
 openshell==0.1.12
-grpcio==1.86.0
-protobuf==7.37.0
+grpcio==1.86.1
+protobuf==7.37.1
 kubernetes==37.0.3
 requests-oauthlib==2.0.0
-jsonpatch==1.48
+jsonpatch==1.49
 msgpack==1.2.4
 setuptools==84.2.1
-urllib3==2.8.0
+urllib3==2.8.1
 # GHSA-6q48-6c7w-9gw2. 2026.10.18 is the first fixed release.
 certifi==2026.11.20
 # CVE-2026-119194, CVE-2026-119195, CVE-2026-119196, CVE-2026-119197. 0.6.5 is the first fixed release.
