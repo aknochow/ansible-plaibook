@@ -30,7 +30,7 @@ RESCAN = ROOT / ".github" / "workflows" / "ee-rescan.yml"
 CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 BASE = (
     "registry.access.redhat.com/hi/python:3.12-builder"
-    "@sha256:bb093041b462db0dd405529240b98e4652b1c19453e476e8e7e196b95cc7d636"
+    "@sha256:c63fea8785bd6345c2dbb764a978d9d5f8dd0f81b29d945e6fac01a990ba3dec"
 )
 
 
