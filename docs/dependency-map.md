@@ -115,7 +115,7 @@ head start.
 | `sdk.claude-agent` | claude-agent-sdk | `claude-agent-sdk>=0.2.144` | same floor, via the collection | `claude-agent-sdk==0.2.194` | `plaibook/hashed/claude-requirements.txt` |
 | `sdk.gemini` | google-genai | `google-genai>=1.0.0` | same floor, via the collection | `google-genai==3.9.0` on Python 3.11+, `google-genai==2.27.0` on 3.10 | `plaibook/hashed/gemini-requirements.txt` |
 | `sdk.openai` | openai | `openai>=1.58.0` | same floor, via the collection | `openai==3.69.1` | `plaibook/hashed/openai-requirements.txt` |
-| `sdk.openshell` | openshell | `openshell>=0.1.3,<0.2` | `openshell>=0.1.3,<0.2` in `pyproject.toml` and `plaibook/openshell_sdk.py` | `openshell==0.1.12` | `plaibook/hashed/openshell-requirements.txt` |
+| `sdk.openshell` | openshell | `openshell>=0.1.3,<0.2` | `openshell>=0.1.3,<0.2` in `pyproject.toml` and `plaibook/openshell_sdk.py` | `openshell==0.1.14` | `plaibook/hashed/openshell-requirements.txt` |
 
 Direct inputs for the hashed files are `plaibook/hashed/*.in`.
 `scripts/compile-hashed-sdks.sh` writes the `*-requirements.txt`
@@ -128,8 +128,8 @@ the gemini file is compiled with `--universal`.
 
 | Id | What it is | Current pin | Where |
 |---|---|---|---|
-| `sdk.openshell` | Python package imported by the collection and by plaibook | `openshell==0.1.12`, range `openshell>=0.1.3,<0.2` | Hashed file, `plaibook/openshell_sdk.py`, and the collection at `collection.openshell`. |
-| `openshell.gateway` | CLI and local gateway the review workflow starts | `OPENSHELL_VERSION=v0.1.12`. Installer source commit `2b9b535669d7348d109ca3193a8114eb30d53435`. sha256 `83d3bdc5ef140ccfa4cdbca02a0777b8754ebf560d44645b626022db975f97d8` | `.github/openshell-pins.env` |
+| `sdk.openshell` | Python package imported by the collection and by plaibook | `openshell==0.1.14`, range `openshell>=0.1.3,<0.2` | Hashed file, `plaibook/openshell_sdk.py`, and the collection at `collection.openshell`. |
+| `openshell.gateway` | CLI and local gateway the review workflow starts | `OPENSHELL_VERSION=v0.1.14`. Installer source commit `7cccb5afd881b06427c0aa0f053f8e429befd348`. sha256 `c7de198c8078108f00c273d20ce7f4f295d0bdc742fb294544af2527b6213157` | `.github/openshell-pins.env` |
 | `openshell.sandbox-image` | Guest image the review runs inside | `ghcr.io/nvidia/openshell-community/sandboxes/base@sha256:aeef1c63f00e2913ea002ccb3aaf925f338b5c5d70e63576f0d95c16a138044e` | `.github/openshell-pins.env` |
 
 `bump-openshell-pins.yml` opens a pull request when OpenShell publishes a release, the SDK moves, or the image moves. It resolves and locks in a job with no credentials. A second job commits only the files the bump script owns, through the GitHub API, so the commit is signed. The OpenShell smoke check starts that gateway and a sandbox, with no secrets. After a merge, `scripts/move_review_pin.py` moves `review.checkout` and then `review.caller`, in two pull requests. That step stays manual, because a bot that edits those pins would need permission to edit workflow files.
@@ -138,7 +138,7 @@ The gateway and the Python SDK share a major version (`0.1`). They do
 not share a patch number. Bumping the SDK does not by itself
 move the installer or the image digest.
 
-The image lock pins `openshell==0.1.12`. That matches the plaibook
+The image lock pins `openshell==0.1.14`. That matches the plaibook
 hashed install and the collection range at `collection.openshell`.
 
 ## Execution environment pins
@@ -159,7 +159,7 @@ compares the two files and `uv.lock`.
 | google-genai | `google-genai==3.9.0` | `google-genai==3.9.0` (2.27.0 on Python 3.10) |
 | openai | `openai==3.69.1` | `openai==3.69.1` |
 | xai-sdk | `xai-sdk==1.21.0` | `xai-sdk==1.21.0` |
-| openshell | `openshell==0.1.12` | `openshell==0.1.12` |
+| openshell | `openshell==0.1.14` | `openshell==0.1.14` |
 
 The base image, `registry.access.redhat.com/hi/python:3.12-builder`, is
 pinned by its index digest in `execution-environment.yml` and quoted in
