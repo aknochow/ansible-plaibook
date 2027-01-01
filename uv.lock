@@ -786,7 +786,7 @@ wheels = [
 
 [[package]]
 name = "openshell"
-version = "0.1.12"
+version = "0.1.15"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cloudpickle" },
@@ -795,9 +795,9 @@ dependencies = [
     { name = "httpx" },
     { name = "protobuf" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/73/1b/4e4a5fdcd9a5de43b603a5a245a1f8f1a49f96e78784d893274cc8500cbf/openshell-0.1.12.tar.gz", hash = "sha256:d36a64dd0cf4dac7e8cff1ae44bdac6d919dfa11454c2cc2c5cfe7120c9d8bfb", size = 240583, upload-time = "2026-12-09T18:01:03.342Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/46/c2/563727a0b7ae103b4d54d72fd3d7c5a36c847b101381e931179b4555a855/openshell-0.1.15.tar.gz", hash = "sha256:3cb13139d2c891a7af540fcbead960ee0505f1938ca81ca4215f0a1ee1c873db", size = 250264, upload-time = "2026-12-30T05:07:41.881Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5c/2e/66ab58a5f72737c45459d074fca07ce400fcb3de154f99202d5087dcad01/openshell-0.1.12-py3-none-any.whl", hash = "sha256:5cee2a70ce7f38a0aeef24e9fb0b7cfd4e7268dc382a5b8cafb6fb80f560ce4b", size = 141949, upload-time = "2026-12-09T18:01:01.605Z" },
+    { url = "https://files.pythonhosted.org/packages/c9/7f/f12f9f2fe77c7b5a076ec6945b76f3f136324a61c8c979d260901d5f2934/openshell-0.1.15-py3-none-any.whl", hash = "sha256:c8df2d40237c183c8711739ded4dc406368e968c004c39e3ef0bf99deb6de1d8", size = 146041, upload-time = "2026-12-30T05:07:40.708Z" },
 ]
 
 [[package]]
